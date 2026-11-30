@@ -1,0 +1,11 @@
+# Kirill Lab
+
+> Automation tools, MCP bridges, and 20 live x402 pay-per-call APIs settled in Base USDC.
+
+- API Hub Catalog: https://kirill-x402-api-hub.srbrkirill.workers.dev/health
+- API OpenAPI 3.1: https://kirill-x402-api-hub.srbrkirill.workers.dev/openapi.json
+- API llms.txt: https://kirill-x402-api-hub.srbrkirill.workers.dev/llms.txt
+- Legacy SitePulse Audits: https://sitepulse-audit-x402.srbrkirill.workers.dev/health
+- Open-Source MCP Client: https://github.com/srbrkirill-arch/sitepulse-x402-mcp
+- Direct Settlement (Base USDC): 0x491fa9497e33e8513430755626b31ecb4802987e
+- Direct Settlement (Solana USDC): 525hN1VmyjSgffaMMFtYTwcCvHLNYxYvRHiWdFwvMUf5

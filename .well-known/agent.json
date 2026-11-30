@@ -1,0 +1,12 @@
+{
+  "name": "Kirill Lab",
+  "description": "20 live x402 Base USDC APIs for AI agents, technical SEO/security audits, and custom automation.",
+  "url": "https://srbrkirill-arch.github.io/",
+  "version": "1.0.0",
+  "capabilities": { "streaming": false, "x402": true },
+  "endpoints": {
+    "hub_catalog": "https://kirill-x402-api-hub.srbrkirill.workers.dev/health",
+    "openapi": "https://kirill-x402-api-hub.srbrkirill.workers.dev/openapi.json",
+    "llms_txt": "https://kirill-x402-api-hub.srbrkirill.workers.dev/llms.txt"
+  }
+}

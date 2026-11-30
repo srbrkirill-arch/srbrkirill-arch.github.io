@@ -1,10 +1,14 @@
 (() => {
   const SOURCE_LABELS = {
     ALL: "All Sources",
-    EU_SAFETY_GATE: "EU Safety Gate (RAPEX)",
-    US_CPSC: "US CPSC Recalls",
+    EU_SAFETY_GATE: "EU Safety Gate (27+ EEA)",
+    OECD_GLOBAL: "OECD Global (LatAm/APAC/NA)",
+    FR_RAPPELCONSO: "France RappelConso",
+    UK_OPSS: "UK OPSS (Non-Food)",
+    UK_FSA: "UK FSA (Food)",
+    US_CPSC: "US CPSC (Consumer)",
+    US_USDA_FSIS: "US USDA FSIS (Food)",
     US_FEDERAL_REGISTER_PI: "US Federal Register (Pre-Pub)",
-    UK_FSA: "UK FSA Food Alerts",
     OONI_CONFIRMED_BLOCK: "OONI Digital Blocks",
   };
 
@@ -109,7 +113,18 @@
       counts[a.source] = (counts[a.source] || 0) + 1;
     });
 
-    const orderedSources = ["ALL", "EU_SAFETY_GATE", "US_CPSC", "UK_FSA", "US_FEDERAL_REGISTER_PI", "OONI_CONFIRMED_BLOCK"];
+    const orderedSources = [
+      "ALL",
+      "EU_SAFETY_GATE",
+      "OECD_GLOBAL",
+      "FR_RAPPELCONSO",
+      "US_CPSC",
+      "US_USDA_FSIS",
+      "UK_OPSS",
+      "UK_FSA",
+      "US_FEDERAL_REGISTER_PI",
+      "OONI_CONFIRMED_BLOCK",
+    ];
     el.sourceTabs.innerHTML = orderedSources
       .filter((key) => key === "ALL" || counts[key])
       .map(
@@ -363,7 +378,8 @@
     state.generatedAt = data.generated_at || "live";
 
     el.metaUpdated.textContent = `SYNC: ${state.generatedAt}`;
-    el.metaCount.textContent = `${state.alerts.length} RECORDS`;
+    const jCount = state.analytics?.jurisdiction_count;
+    el.metaCount.textContent = jCount ? `${state.alerts.length} RECORDS · ${jCount} JURISDICTIONS` : `${state.alerts.length} RECORDS`;
 
     hydrateFilters();
     renderEarlyLag();

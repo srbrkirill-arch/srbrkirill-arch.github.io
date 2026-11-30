@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BANWATCH — Global Recall, Chemical Ban &amp; Early-Lag Regulatory Radar</title>
+  <meta name="description" content="Search live EU Safety Gate product bans, US CPSC recalls, UK FSA food alerts, Federal Register pre-publication rules, and global service blocks in one unified intelligence terminal." />
+  <link rel="canonical" href="https://srbrkirill-arch.github.io/banwatch/" />
+  <meta property="og:title" content="BANWATCH — Global Recall &amp; Regulatory Early-Warning Terminal" />
+  <meta property="og:description" content="Cross-border tracker for dangerous goods recalls, chemical restrictions (cadmium, lead, phthalates, PFAS), pre-publication US filings, and digital blocks." />
+  <meta property="og:url" content="https://srbrkirill-arch.github.io/banwatch/" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "Dataset",
+    "name": "BANWATCH Global Recall & Early-Lag Ban Dataset",
+    "description": "Normalized multi-jurisdiction feed combining EU Safety Gate (RAPEX), US CPSC Recalls, UK FSA Alerts, US Federal Register Public Inspection Desk, and OONI confirmed blocks.",
+    "license": "https://creativecommons.org/licenses/by/4.0/"
+  }
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="topbar">
+    <div class="shell topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">BANWATCH</span>
+        <span class="brand-sub">GLOBAL REGULATORY &amp; RECALL INTELLIGENCE</span>
+      </div>
+      <div class="topbar-meta">
+        <span class="mono-pill" id="meta-updated">SYNC: LOADING…</span>
+        <span class="mono-pill accent" id="meta-count">0 RECORDS</span>
+        <a class="nav-cta" href="#pro-access">Full Dataset / Alerts</a>
+      </div>
+    </div>
+  </div>
+
+  <header class="hero">
+    <div class="shell hero-grid">
+      <div class="hero-copy">
+        <p class="eyebrow">EU SAFETY GATE • US CPSC • UK FSA • FEDERAL REGISTER PRE-PUB • OONI</p>
+        <h1>Track product bans, toxic recalls &amp; <em>pre-publication</em> rules before the market reacts.</h1>
+        <p class="lead">
+          One normalized terminal cross-referencing dangerous consumer goods, chemical violations
+          (cadmium, lead, phthalates, lithium), food allergen alerts, 24–72h early US regulatory filings,
+          and confirmed network blocks worldwide.
+        </p>
+
+        <div class="search-dock" role="search">
+          <div class="search-input-wrap">
+            <span class="search-icon" aria-hidden="true">⌕</span>
+            <input
+              id="search-input"
+              type="search"
+              placeholder="Search product, brand, substance, country, or docket (e.g. cadmium, SHEIN, lithium, milk, China)…"
+              autocomplete="off"
+            />
+            <button id="clear-search" class="ghost-btn" type="button" title="Clear search">Reset</button>
+          </div>
+          <div class="quick-chips" aria-label="Trending lookup shortcuts">
+            <span class="chip-label">Quick checks:</span>
+            <button class="chip" data-query="cadmium" type="button">Cadmium</button>
+            <button class="chip" data-query="lead" type="button">Lead</button>
+            <button class="chip" data-query="phthalates" type="button">Phthalates</button>
+            <button class="chip" data-query="lithium" type="button">Lithium / Fire</button>
+            <button class="chip" data-query="magnets" type="button">Magnets</button>
+            <button class="chip" data-query="milk" type="button">Allergens</button>
+            <button class="chip" data-query="export" type="button">Export / Tariff</button>
+          </div>
+        </div>
+      </div>
+
+      <aside class="early-lag-panel" aria-label="Early-Lag Pre-Publication Radar">
+        <div class="panel-head">
+          <span class="pulse-dot"></span>
+          <span>EARLY-LAG DESK (24–72H LEAD)</span>
+        </div>
+        <p class="panel-sub">Official US Federal Register Public Inspection filings logged <em>before</em> formal publication.</p>
+        <ul id="early-lag-list" class="lag-list"></ul>
+      </aside>
+    </div>
+  </header>
+
+  <main class="shell">
+    <!-- Derived Analytics Strip -->
+    <section class="intel-strip" aria-label="Derived Concentration Intelligence">
+      <div class="intel-card">
+        <div class="intel-head">
+          <h2>Active Streams</h2>
+          <span class="mono-note">Click source to filter</span>
+        </div>
+        <div id="source-tabs" class="source-pills"></div>
+      </div>
+
+      <div class="intel-card">
+        <div class="intel-head">
+          <h2>Top Hazard Triggers</h2>
+          <span class="mono-note">Extracted &amp; normalized</span>
+        </div>
+        <div id="trigger-bars" class="bar-list"></div>
+      </div>
+
+      <div class="intel-card">
+        <div class="intel-head">
+          <h2>Origin → Hazard Clusters</h2>
+          <span class="mono-note">EU + US cross-border concentration</span>
+        </div>
+        <div id="cluster-bars" class="bar-list"></div>
+      </div>
+    </section>
+
+    <!-- Main Filter + Data Table -->
+    <section class="feed-section" aria-label="Live Regulatory & Recall Feed">
+      <div class="feed-toolbar">
+        <div class="toolbar-left">
+          <h2 class="section-title">Unified Intelligence Ledger</h2>
+          <span id="visible-count" class="mono-pill">Showing 0</span>
+        </div>
+        <div class="toolbar-controls">
+          <label class="select-wrap">
+            <span>Origin</span>
+            <select id="origin-filter">
+              <option value="ALL">All Origins</option>
+            </select>
+          </label>
+          <label class="select-wrap">
+            <span>Trigger</span>
+            <select id="trigger-filter">
+              <option value="ALL">All Triggers</option>
+            </select>
+          </label>
+          <label class="select-wrap">
+            <span>Min Score</span>
+            <select id="score-filter">
+              <option value="0">Any (0+)</option>
+              <option value="70">High (70+)</option>
+              <option value="90">Critical (90+)</option>
+            </select>
+          </label>
+          <button id="export-csv-btn" class="action-btn" type="button">Export Filtered CSV (Free 25)</button>
+        </div>
+      </div>
+
+      <div class="table-frame">
+        <table class="ledger-table">
+          <thead>
+            <tr>
+              <th>Score</th>
+              <th>Source</th>
+              <th>Date</th>
+              <th>Origin / Region</th>
+              <th>Category &amp; Hazard</th>
+              <th>Record / Product</th>
+              <th>Triggers</th>
+            </tr>
+          </thead>
+          <tbody id="feed-tbody"></tbody>
+        </table>
+      </div>
+      <div id="empty-state" class="empty-state hidden">
+        No records match your current filters. Try clearing the search box or resetting source filters.
+      </div>
+      <div id="load-more-wrap" class="load-more-wrap hidden">
+        <button id="load-more-btn" class="action-btn" type="button">Load +150 more records</button>
+      </div>
+    </section>
+
+    <!-- Monetization & Data Asset Packaging -->
+    <section id="pro-access" class="monetize-grid" aria-label="Datasets, Watchlists, and API Access">
+      <article class="offer-card featured">
+        <span class="offer-tag">DATA ASSET • CSV / PARQUET / JSONL</span>
+        <h3>Full Historical Archive &amp; Weekly Diffs</h3>
+        <p>
+          Stop scraping 5 fragmented portals. Get clean, deduplicated EU Safety Gate (weekly XML history),
+          US CPSC, UK FSA, Federal Register pre-notices, and OONI block telemetry mapped to a single schema.
+        </p>
+        <ul class="offer-list">
+          <li>Normalized chemical &amp; hazard taxonomy (<code>cadmium</code>, <code>phthalates</code>, <code>lithium_battery</code>, etc.)</li>
+          <li>Origin-to-hazard concentration rollups for importers, compliance &amp; supply-chain analysts</li>
+          <li>Instant digital delivery — no KYC, settle directly in USDC (Base: <code>0x491f...987e</code> / Solana)</li>
+        </ul>
+        <div class="offer-footer">
+          <div class="offer-price">$29 USDC <span>one-time snapshot</span> · $79/mo <span>weekly feed</span></div>
+          <div class="offer-cta-row">
+            <a class="btn-solid" href="solana:525hN1VmyjSgffaMMFtYTwcCvHLNYxYvRHiWdFwvMUf5?amount=29&spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v&label=BANWATCH&message=Full%20BanWatch%20Dataset">Pay 29 USDC (Solana)</a>
+            <a class="btn-outline" href="mailto:srbrkirill@gmail.com?subject=BANWATCH%20Dataset%20TXID">Send Base/Solana TXID</a>
+          </div>
+        </div>
+      </article>
+
+      <article class="offer-card">
+        <span class="offer-tag">CUSTOM WATCHLISTS • TELEGRAM / WEBHOOK</span>
+        <h3>Category, Brand &amp; HS-Code Early Alerts</h3>
+        <p>
+          Monitor specific categories (toys, cosmetics, lithium electronics, food allergens, export rules)
+          and receive instant Telegram or webhook alerts when a matching ban or recall hits any monitored jurisdiction.
+        </p>
+        <ul class="offer-list">
+          <li>Built for Amazon/EU marketplace sellers, customs brokers &amp; QA teams</li>
+          <li>24–72h head start on US Federal Register Public Inspection Desk filings</li>
+        </ul>
+        <div class="offer-footer">
+          <div class="offer-price">$49/mo USDC <span>per custom watchlist</span></div>
+          <div class="offer-cta-row">
+            <a class="btn-solid" href="solana:525hN1VmyjSgffaMMFtYTwcCvHLNYxYvRHiWdFwvMUf5?amount=49&spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v&label=BANWATCH&message=Custom%20Watchlist%201mo">Pay 49 USDC (Solana)</a>
+            <a class="btn-outline" href="mailto:srbrkirill@gmail.com?subject=BANWATCH%20Watchlist%20Setup">Configure Watchlist</a>
+          </div>
+        </div>
+      </article>
+
+      <article class="offer-card">
+        <span class="offer-tag">AGENT &amp; DEV INFRASTRUCTURE • X402 / MCP</span>
+        <h3>Programmatic Lookup Endpoints</h3>
+        <p>
+          Need automated pre-shipment checks inside your ERP or AI agent? Connect via our live MCP server
+          or pay-per-call HTTP 402 endpoints with zero subscriptions.
+        </p>
+        <ul class="offer-list">
+          <li>40+ live utility &amp; audit endpoints already online at <code>kirill-x402-api-hub</code></li>
+          <li>Machine-readable JSON responses &amp; Ed25519 signed oracle mode</li>
+        </ul>
+        <div class="offer-footer">
+          <div class="offer-price">$0.01 – $0.08 USDC <span>per API call</span></div>
+          <a class="btn-outline" href="https://kirill-x402-api-hub.srbrkirill.workers.dev/health" target="_blank" rel="noopener">Inspect Live Hub</a>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <div>
+        <strong>BANWATCH</strong> — Built on open official feeds (EU Safety Gate, US CPSC, US Federal Register, UK FSA, OONI).
+        Data is provided for informational &amp; compliance research; verify critical actions on primary agency links.
+      </div>
+      <div class="footer-links">
+        <a href="https://srbrkirill-arch.github.io/">Kirill Lab Storefront</a>
+        <a href="data/feed.json" target="_blank" rel="noopener">Raw JSON Feed</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Record Dossier Drawer -->
+  <div id="drawer-backdrop" class="drawer-backdrop hidden" aria-hidden="true">
+    <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+      <div class="drawer-head">
+        <span id="drawer-source" class="mono-pill">SOURCE</span>
+        <button id="drawer-close" class="ghost-btn" type="button" aria-label="Close details">Close ✕</button>
+      </div>
+      <h2 id="drawer-title" class="drawer-title"></h2>
+      <div id="drawer-meta" class="drawer-meta"></div>
+      <div class="drawer-section">
+        <h3>Action / Measures / Regulatory Status</h3>
+        <p id="drawer-action"></p>
+      </div>
+      <div class="drawer-section">
+        <h3>Extracted Triggers</h3>
+        <div id="drawer-triggers" class="trigger-row"></div>
+      </div>
+      <div class="drawer-actions">
+        <a id="drawer-link" class="btn-solid" href="#" target="_blank" rel="noopener">Open Official Record ↗</a>
+        <button id="drawer-copy" class="btn-outline" type="button">Copy JSON Record</button>
+      </div>
+    </aside>
+  </div>
+
+  <script src="data/feed.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

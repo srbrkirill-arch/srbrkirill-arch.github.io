@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://srbrkirill-arch.github.io/sitemap.xml

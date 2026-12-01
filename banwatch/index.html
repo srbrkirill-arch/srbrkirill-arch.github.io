@@ -106,6 +106,16 @@
           <h2>Horizon Spike Radar</h2>
           <span class="mono-note">14d vs prior baseline</span>
         </div>
+        <div class="spike-controls">
+          <select id="spike-region-filter" class="mini-select" aria-label="Filter threat acceleration by region">
+            <option value="ALL">All Regions (Global)</option>
+          </select>
+          <div id="spike-dir-tabs" class="dir-tabs" role="group" aria-label="Growth or decline filter">
+            <button class="dir-btn active" data-dir="ALL" type="button">All</button>
+            <button class="dir-btn" data-dir="up" type="button">↑ Growth</button>
+            <button class="dir-btn" data-dir="down" type="button">↓ Decline</button>
+          </div>
+        </div>
         <div id="spike-list" class="spike-list"></div>
       </div>
 
@@ -134,6 +144,12 @@
           <span id="visible-count" class="mono-pill">Showing 0</span>
         </div>
         <div class="toolbar-controls">
+          <label class="select-wrap">
+            <span>Region</span>
+            <select id="region-filter">
+              <option value="ALL">All Regions</option>
+            </select>
+          </label>
           <label class="select-wrap">
             <span>Channel</span>
             <select id="channel-filter">

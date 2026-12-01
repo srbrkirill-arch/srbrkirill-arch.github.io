@@ -41,6 +41,7 @@
     analytics: {},
     generatedAt: "",
     source: "ALL",
+    region: "ALL",
     channel: "ALL",
     manufacturer: "ALL",
     origin: "ALL",
@@ -49,6 +50,8 @@
     photosOnly: false,
     barcodesOnly: false,
     watchlistOnly: false,
+    spikeRegion: "ALL",
+    spikeDir: "ALL",
     watchlist: loadWatchlist(),
     query: "",
     visibleLimit: 150,
@@ -66,10 +69,13 @@
     watchlistMatchCount: document.getElementById("watchlist-match-count"),
     clearSearch: document.getElementById("clear-search"),
     sourceTabs: document.getElementById("source-tabs"),
+    spikeRegionFilter: document.getElementById("spike-region-filter"),
+    spikeDirTabs: document.getElementById("spike-dir-tabs"),
     spikeList: document.getElementById("spike-list"),
     channelBars: document.getElementById("channel-bars"),
     clusterBars: document.getElementById("cluster-bars"),
     earlyLagList: document.getElementById("early-lag-list"),
+    regionFilter: document.getElementById("region-filter"),
     channelFilter: document.getElementById("channel-filter"),
     manufacturerFilter: document.getElementById("manufacturer-filter"),
     originFilter: document.getElementById("origin-filter"),
@@ -141,7 +147,63 @@
       .join("");
   }
 
+  function parseDateMs(raw) {
+    const s = String(raw || "").trim().slice(0, 10);
+    let y, m, d;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+      [y, m, d] = s.split("-").map(Number);
+    } else if (/^\d{2}[-/]\d{2}[-/]\d{4}$/.test(s)) {
+      [d, m, y] = s.split(/[-/]/).map(Number);
+    } else {
+      return null;
+    }
+    const ms = Date.UTC(y, m - 1, d);
+    return Number.isNaN(ms) ? null : ms;
+  }
+
+  function alertMatchesRegion(a, regionKey) {
+    if (!regionKey || regionKey === "ALL") return true;
+    return a.region === regionKey || a.jurisdiction === regionKey;
+  }
+
   function hydrateFilters() {
+    const regionCounts = new Map();
+    const jurisCounts = new Map();
+    state.alerts.forEach((a) => {
+      if (a.region) regionCounts.set(a.region, (regionCounts.get(a.region) || 0) + 1);
+      if (a.jurisdiction) jurisCounts.set(a.jurisdiction, (jurisCounts.get(a.jurisdiction) || 0) + 1);
+    });
+
+    const populateRegionSelect = (selectEl) => {
+      const macroGroup = document.createElement("optgroup");
+      macroGroup.label = "Macro Regions";
+      [...regionCounts.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .forEach(([reg, cnt]) => {
+          const opt = document.createElement("option");
+          opt.value = reg;
+          opt.textContent = `${reg} (${cnt})`;
+          macroGroup.appendChild(opt);
+        });
+      selectEl.appendChild(macroGroup);
+
+      const countryGroup = document.createElement("optgroup");
+      countryGroup.label = "Specific Countries / Jurisdictions";
+      [...jurisCounts.entries()]
+        .filter(([, cnt]) => cnt >= 5)
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .forEach(([jur, cnt]) => {
+          const opt = document.createElement("option");
+          opt.value = jur;
+          opt.textContent = `${jur} (${cnt})`;
+          countryGroup.appendChild(opt);
+        });
+      selectEl.appendChild(countryGroup);
+    };
+
+    populateRegionSelect(el.regionFilter);
+    populateRegionSelect(el.spikeRegionFilter);
+
     const chCounts = new Map();
     state.alerts.forEach((a) => {
       (a.channels || []).forEach((ch) => chCounts.set(ch, (chCounts.get(ch) || 0) + 1));
@@ -208,6 +270,84 @@
       .join("");
   }
 
+  function renderSpikeRadar() {
+    const allMs = state.alerts.map((a) => parseDateMs(a.published_date)).filter((x) => x !== null);
+    const refMs = allMs.length ? Math.max(...allMs) : Date.now();
+    const dayMs = 86400000;
+
+    const recentMap = new Map();
+    const baseMap = new Map();
+    let totalRecent = 0;
+    let totalBase = 0;
+
+    state.alerts.forEach((a) => {
+      if (!alertMatchesRegion(a, state.spikeRegion)) return;
+      const ms = parseDateMs(a.published_date);
+      if (ms === null) return;
+      const age = (refMs - ms) / dayMs;
+      if (age >= 0 && age <= 14) {
+        totalRecent += 1;
+        (a.triggers || []).forEach((t) => recentMap.set(t, (recentMap.get(t) || 0) + 1));
+      } else if (age > 14 && age <= 60) {
+        totalBase += 1;
+        (a.triggers || []).forEach((t) => baseMap.set(t, (baseMap.get(t) || 0) + 1));
+      }
+    });
+
+    const totalBaseAvg = (totalBase / 46.0) * 14.0;
+    const totalDenom = Math.max(0.5, totalBaseAvg);
+    const totalPct = Math.round(((totalRecent - totalDenom) / totalDenom) * 100);
+    const totalBadgeClass = totalPct > 5 ? "spike-up" : totalPct < -5 ? "spike-down" : "spike-flat";
+    const totalSign = totalPct > 0 ? `+${totalPct}%` : `${totalPct}%`;
+
+    const allTriggers = new Set([...recentMap.keys(), ...baseMap.keys()]);
+    let rows = [];
+    allTriggers.forEach((trig) => {
+      const rCnt = recentMap.get(trig) || 0;
+      const bCnt = baseMap.get(trig) || 0;
+      if (rCnt < 1 && bCnt < 2) return;
+      const bAvg = (bCnt / 46.0) * 14.0;
+      const denom = Math.max(0.5, bAvg);
+      const ratio = Number((rCnt / denom).toFixed(2));
+      const pct = Math.round(((rCnt - denom) / denom) * 100);
+      const dir = pct > 5 ? "up" : pct < -5 ? "down" : "flat";
+      rows.push({ trigger: trig, recent_14d: rCnt, baseline_14d_avg: Number(bAvg.toFixed(1)), ratio, pct, dir });
+    });
+
+    if (state.spikeDir === "up") {
+      rows = rows.filter((r) => r.dir === "up").sort((a, b) => b.pct - a.pct || b.recent_14d - a.recent_14d);
+    } else if (state.spikeDir === "down") {
+      rows = rows.filter((r) => r.dir === "down").sort((a, b) => a.pct - b.pct || b.baseline_14d_avg - a.baseline_14d_avg);
+    } else {
+      rows.sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct) || b.recent_14d - a.recent_14d);
+    }
+
+    const summaryHtml = `
+      <div class="spike-row" data-trigger="ALL" title="Region overall 14d pace vs 15-60d average">
+        <div>
+          <div class="spike-name">Overall (${esc(state.spikeRegion === "ALL" ? "Global" : state.spikeRegion)})</div>
+          <div class="spike-sub">${totalRecent} in 14d vs ${totalBaseAvg.toFixed(1)} avg</div>
+        </div>
+        <span class="${totalBadgeClass}">${totalPct > 5 ? "↑ " : totalPct < -5 ? "↓ " : ""}${totalSign}</span>
+      </div>`;
+
+    const itemsHtml = rows.slice(0, 5).map((sp) => {
+      const badgeCls = sp.dir === "up" ? "spike-up" : sp.dir === "down" ? "spike-down" : "spike-flat";
+      const arrow = sp.dir === "up" ? "↑ " : sp.dir === "down" ? "↓ " : "";
+      const pctText = sp.pct > 0 ? `+${sp.pct}%` : `${sp.pct}%`;
+      return `
+        <div class="spike-row" data-trigger="${esc(sp.trigger)}" title="Filter ${esc(sp.trigger)} in ${esc(state.spikeRegion)}">
+          <div>
+            <div class="spike-name">${esc(sp.trigger)}</div>
+            <div class="spike-sub">${sp.recent_14d} in 14d vs ${sp.baseline_14d_avg} avg</div>
+          </div>
+          <span class="${badgeCls}">${arrow}${pctText} (${sp.ratio}x)</span>
+        </div>`;
+    });
+
+    el.spikeList.innerHTML = summaryHtml + (itemsHtml.length ? itemsHtml.join("") : `<div class="record-sub">No ${esc(state.spikeDir)} shifts detected in this window.</div>`);
+  }
+
   function renderAnalytics() {
     const counts = { ALL: state.alerts.length };
     state.alerts.forEach((a) => {
@@ -242,32 +382,7 @@
       )
       .join("");
 
-    const spikes = state.analytics.emerging_spikes || [];
-    if (spikes.length) {
-      el.spikeList.innerHTML = spikes
-        .map(
-          (sp) => `
-          <div class="spike-row" data-trigger="${esc(sp.trigger)}" title="Click to filter by ${esc(sp.trigger)}">
-            <div>
-              <div class="spike-name">${esc(sp.trigger)}</div>
-              <div class="spike-sub">${sp.recent_14d} in 14d vs ${sp.baseline_14d_avg} avg</div>
-            </div>
-            <span class="spike-up">${sp.acceleration}x</span>
-          </div>`
-        )
-        .join("");
-    } else {
-      const topTriggers = (state.analytics.top_triggers || []).slice(0, 6);
-      el.spikeList.innerHTML = topTriggers
-        .map(
-          ([name, count]) => `
-          <div class="spike-row" data-trigger="${esc(name)}">
-            <div class="spike-name">${esc(name)}</div>
-            <span class="spike-up">${count}</span>
-          </div>`
-        )
-        .join("");
-    }
+    renderSpikeRadar();
 
     const topChannels = (state.analytics.top_channels || []).slice(0, 6);
     const maxCh = topChannels[0]?.[1] || 1;
@@ -308,6 +423,7 @@
     const q = state.query.trim().toLowerCase();
     state.filtered = state.alerts.filter((a) => {
       if (state.source !== "ALL" && a.source !== state.source) return false;
+      if (!alertMatchesRegion(a, state.region)) return false;
       if (state.channel !== "ALL" && !(a.channels || []).includes(state.channel)) return false;
       if (state.manufacturer !== "ALL" && a.manufacturer !== state.manufacturer) return false;
       if (state.origin !== "ALL" && a.origin_country !== state.origin) return false;
@@ -510,6 +626,7 @@
     el.clearSearch.addEventListener("click", () => {
       state.query = "";
       state.source = "ALL";
+      state.region = "ALL";
       state.channel = "ALL";
       state.manufacturer = "ALL";
       state.origin = "ALL";
@@ -519,6 +636,7 @@
       state.barcodesOnly = false;
       state.watchlistOnly = false;
       el.searchInput.value = "";
+      el.regionFilter.value = "ALL";
       el.channelFilter.value = "ALL";
       el.manufacturerFilter.value = "ALL";
       el.originFilter.value = "ALL";
@@ -547,11 +665,31 @@
       applyFilters();
     });
 
+    el.spikeRegionFilter.addEventListener("change", (e) => {
+      state.spikeRegion = e.target.value;
+      renderSpikeRadar();
+    });
+
+    el.spikeDirTabs.addEventListener("click", (e) => {
+      const btn = e.target.closest(".dir-btn");
+      if (!btn) return;
+      state.spikeDir = btn.dataset.dir || "ALL";
+      el.spikeDirTabs.querySelectorAll(".dir-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      renderSpikeRadar();
+    });
+
     el.spikeList.addEventListener("click", (e) => {
       const row = e.target.closest(".spike-row");
       if (!row) return;
       state.trigger = row.dataset.trigger || "ALL";
       el.triggerFilter.value = state.trigger;
+      state.region = state.spikeRegion;
+      el.regionFilter.value = state.region;
+      applyFilters();
+    });
+
+    el.regionFilter.addEventListener("change", (e) => {
+      state.region = e.target.value;
       applyFilters();
     });
 

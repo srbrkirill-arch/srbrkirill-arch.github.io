@@ -120,7 +120,9 @@
     spikeRegion: "ALL",
     spikeDir: "ALL",
     watchlist: loadInitialWatchlist(),
-    viewMode: loadStorage(VIEW_KEY, "table") === "cards" ? "cards" : "table",
+    mainTab: "recalls",
+    moreFiltersOpen: false,
+    viewMode: loadStorage(VIEW_KEY, "cards") === "table" ? "table" : "cards",
     sortField: "score",
     sortDir: "desc",
     query: "",
@@ -144,6 +146,14 @@
   };
 
   const el = {
+    navTabRecalls: document.getElementById("nav-tab-recalls"),
+    navTabInsights: document.getElementById("nav-tab-insights"),
+    panelRecalls: document.getElementById("panel-recalls"),
+    panelInsights: document.getElementById("panel-insights"),
+    navGetAlertsBtn: document.getElementById("nav-get-alerts-btn"),
+    toggleMoreFiltersBtn: document.getElementById("toggle-more-filters-btn"),
+    moreFiltersBadge: document.getElementById("more-filters-badge"),
+    moreFiltersPanel: document.getElementById("more-filters-panel"),
     metaUpdated: document.getElementById("meta-updated"),
     metaCount: document.getElementById("meta-count"),
     visibleCount: document.getElementById("visible-count"),
@@ -165,6 +175,7 @@
     watchlistMatchCount: document.getElementById("watchlist-match-count"),
     savedCount: document.getElementById("saved-count"),
     clearSearch: document.getElementById("clear-search"),
+    activeStreamsCount: document.getElementById("active-streams-count"),
     sourceTabs: document.getElementById("source-tabs"),
     spikeRegionFilter: document.getElementById("spike-region-filter"),
     spikeDirTabs: document.getElementById("spike-dir-tabs"),
@@ -190,6 +201,7 @@
     watchlistOnlyFilter: document.getElementById("watchlist-only-filter"),
     savedOnlyFilter: document.getElementById("saved-only-filter"),
     shareViewBtn: document.getElementById("share-view-btn"),
+    feedSection: document.getElementById("feed-section"),
     tableFrame: document.getElementById("table-frame"),
     feedTbody: document.getElementById("feed-tbody"),
     cardsGrid: document.getElementById("cards-grid"),
@@ -288,10 +300,79 @@
       .replace(/"/g, "&quot;");
   }
 
+  function safeUrl(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    if (/^https?:\/\//i.test(s)) return s;
+    if (/^www\.[a-z0-9.-]+\.[a-z]{2,}/i.test(s)) return `https://${s}`;
+    return "";
+  }
+
+  async function copyToClipboard(text) {
+    const str = String(text ?? "");
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(str);
+        return true;
+      }
+    } catch (_) {}
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = str;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return Boolean(ok);
+    } catch (_) {
+      return false;
+    }
+  }
+
   function scoreClass(score) {
     if (score >= 90) return "score-crit";
     if (score >= 70) return "score-high";
     return "score-mid";
+  }
+
+  function riskLabel(score) {
+    if (score >= 90) return "High Risk";
+    if (score >= 70) return "Important";
+    return "Safety Notice";
+  }
+
+  function switchMainTab(tab, scrollTargetEl = null) {
+    const nextTab = tab === "insights" ? "insights" : "recalls";
+    state.mainTab = nextTab;
+    const isRecalls = nextTab === "recalls";
+    el.panelRecalls?.classList.toggle("hidden", !isRecalls);
+    el.panelInsights?.classList.toggle("hidden", isRecalls);
+    el.navTabRecalls?.classList.toggle("active", isRecalls);
+    el.navTabRecalls?.setAttribute("aria-selected", String(isRecalls));
+    el.navTabInsights?.classList.toggle("active", !isRecalls);
+    el.navTabInsights?.setAttribute("aria-selected", String(!isRecalls));
+    syncUrlState();
+    if (scrollTargetEl) {
+      requestAnimationFrame(() => scrollTargetEl.scrollIntoView({ behavior: "smooth", block: "start" }));
+    }
+  }
+
+  function updateMoreFiltersBadge() {
+    let cnt = 0;
+    if (state.channel !== "ALL") cnt += 1;
+    if (state.manufacturer !== "ALL") cnt += 1;
+    if (state.origin !== "ALL") cnt += 1;
+    if (state.trigger !== "ALL") cnt += 1;
+    if (state.minScore > 0) cnt += 1;
+    if (state.barcodesOnly) cnt += 1;
+    if (state.watchlistOnly) cnt += 1;
+    if (el.moreFiltersBadge) {
+      el.moreFiltersBadge.textContent = String(cnt);
+      el.moreFiltersBadge.classList.toggle("hidden", cnt === 0);
+    }
   }
 
   function parseDateMs(raw) {
@@ -304,22 +385,47 @@
     } else {
       return null;
     }
-    const ms = Date.UTC(y, m - 1, d);
-    return Number.isNaN(ms) ? null : ms;
+    if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
+    return dt.getTime();
   }
 
   function extractCleanRetailers(a) {
     const out = [];
     const seen = new Set();
     const add = (name) => {
-      const clean = String(name || "")
-        .replace(/^Other\(([^)]+)\)$/i, "$1")
-        .replace(/\(\s*\)$/g, "")
-        .replace(/\(https?:\/\/[^)]+\)$/i, "")
-        .replace(/https?:\/\/(?:www\.)?/i, "")
-        .split("/")[0]
-        .trim();
-      if (!clean || clean.length < 2 || /^(other|none|unknown|not specified|n\/a|-)$/i.test(clean)) return;
+      let clean = String(name || "").trim();
+      if (!clean) return;
+      // Unwrap nested Other(...) wrappers
+      clean = clean.replace(/^Other\s*\(/i, "").replace(/\)+$/, "").trim();
+      // If a URL is embedded (e.g. "Irish Distributor: https://..." or "www.kaufland.de - https://..."), extract clean domain
+      const urlMatch = clean.match(/https?:\/\/(?:www\.)?([a-z0-9.-]+\.[a-z]{2,})/i);
+      if (urlMatch) {
+        const beforeUrl = clean.slice(0, clean.indexOf(urlMatch[0])).replace(/[-:(,\s]+$/, "").trim();
+        clean = beforeUrl && beforeUrl.length >= 2 && !/^(other|https?|irish distributor|website|url)$/i.test(beforeUrl)
+          ? beforeUrl.replace(/^https?:\/\/(?:www\.)?/i, "").replace(/\/.*$/, "")
+          : urlMatch[1];
+      } else {
+        clean = clean
+          .replace(/\s*\([^)]*$/, "")
+          .replace(/\s*\([^)]*\)/g, "")
+          .replace(/^https?:\/\/(?:www\.)?/i, "")
+          .replace(/^www\./i, "")
+          .split("/")[0]
+          .replace(/^[(\s,;-]+|[)\s,;-]+$/g, "")
+          .trim();
+      }
+      if (
+        !clean ||
+        clean.length < 2 ||
+        clean.length > 48 ||
+        /^\d+$/.test(clean) ||
+        /^https?:?$/i.test(clean) ||
+        /^(other|none|unknown|not specified|n\/a|-)$/i.test(clean)
+      ) {
+        return;
+      }
       const key = clean.toLowerCase();
       if (!seen.has(key)) {
         seen.add(key);
@@ -330,30 +436,31 @@
     (a.channels || []).forEach(add);
     const rawSold = String(a.sold_at || "");
     if (rawSold) {
-      rawSold.split(/[\/;|¤]+/).forEach((tok) => {
-        const trimmed = tok.trim();
+      rawSold.split(/\s+\/(?:\s|$)|[;|¤]+/).forEach((tok) => {
+        const trimmed = tok.trim().replace(/\s*\/\s*$/, "");
         if (!trimmed) return;
-        const mOther = trimmed.match(/^Other\(([^)]+)\)/i);
+        const mOther = trimmed.match(/^Other\s*\((.+?)\)?$/i);
         if (mOther) {
           add(mOther[1]);
           return;
         }
-        const mNamed = trimmed.match(/^([A-Za-z0-9 &.'-]+)\(/);
+        const mNamed = trimmed.match(/^([A-Za-z0-9 &.'-]+?)\s*\(/);
         if (mNamed && mNamed[1].trim().toLowerCase() !== "other") {
           add(mNamed[1]);
           return;
         }
-        if (trimmed.length <= 42) add(trimmed);
+        if (trimmed.length <= 48) add(trimmed);
       });
     }
     return out.slice(0, 6);
   }
 
   function prepareAlerts(rawAlerts) {
+    const nowCap = Date.now() + 86400000;
     let maxMs = 0;
     const prepared = rawAlerts.map((a) => {
       const ms = parseDateMs(a.published_date);
-      if (ms && ms > maxMs) maxMs = ms;
+      if (ms && ms <= nowCap && ms > maxMs) maxMs = ms;
       a._ms = ms || 0;
       a._retailers = extractCleanRetailers(a);
       a._retailerStr = a._retailers.join(", ");
@@ -365,16 +472,20 @@
   }
 
   const VIN_WMI_MAP = {
-    "1HG": "Honda", "JHM": "Honda", "2HG": "Honda",
-    "1FA": "Ford", "1FT": "Ford", "3FA": "Ford",
+    "1HG": "Honda", "JHM": "Honda", "2HG": "Honda", "5FN": "Honda", "5J6": "Honda",
+    "1FA": "Ford", "1FT": "Ford", "3FA": "Ford", "1FM": "Ford", "2FM": "Ford",
     "1G1": "Chevrolet", "1GC": "Chevrolet",
+    "1C4": "Jeep", "1J4": "Jeep",
     "5YJ": "Tesla", "7SA": "Tesla", "LRW": "Tesla", "XP7": "Tesla",
-    "WBA": "BMW", "WBS": "BMW", "WBY": "BMW",
+    "WBA": "BMW", "WBS": "BMW", "WBY": "BMW", "5UX": "BMW",
     "WDB": "Mercedes-Benz", "WDD": "Mercedes-Benz", "W1K": "Mercedes-Benz",
     "WAU": "Audi", "WVW": "Volkswagen", "3VW": "Volkswagen",
-    "JT2": "Toyota", "JTD": "Toyota", "4T1": "Toyota", "5TD": "Toyota",
-    "KMH": "Hyundai", "KNA": "Kia", "YV1": "Volvo", "VF1": "Renault", "VF3": "Peugeot",
+    "JT2": "Toyota", "JTD": "Toyota", "JTM": "Toyota", "2T3": "Toyota", "4T1": "Toyota", "5TD": "Toyota", "5YF": "Toyota",
+    "KMH": "Hyundai", "KM8": "Hyundai", "5NM": "Hyundai",
+    "KNA": "Kia", "KNM": "Kia", "5XY": "Kia",
+    "YV1": "Volvo", "VF1": "Renault", "VF3": "Peugeot",
   };
+  const VEHICLE_HAY_RE = /\b(vehicle|car|suv|truck|motorcycle|tire|airbag|brake|motor|tc|nhtsa|dvsa)\b/i;
 
   function resolveVinQuery(vin) {
     const clean = String(vin || "").trim().toUpperCase();
@@ -392,7 +503,7 @@
     if (item.type === "vin") {
       const { clean, make } = resolveVinQuery(val);
       if (a._hay.includes(val)) return true;
-      if (make && a._hay.includes(make.toLowerCase()) && /\b(vehicle|car|suv|truck|motorcycle|tire|airbag|brake|tc|nhtsa|dvsa)\b/i.test(a._hay)) {
+      if (make && a._hay.includes(make.toLowerCase()) && VEHICLE_HAY_RE.test(a._hay)) {
         return true;
       }
       return clean.length >= 6 && a._hay.includes(clean.toLowerCase());
@@ -443,16 +554,29 @@
       el.drawerSaveBtn.textContent = state.savedIds.has(recordId) ? "★ Saved Recall" : "☆ Save Recall";
     }
     applyFilters();
+    if (state.selected) {
+      const newIdx = state.filtered.findIndex((a) => a.record_id === state.selected.record_id);
+      state.selectedIndex = newIdx;
+      el.drawerPrev.disabled = newIdx <= 0;
+      el.drawerNext.disabled = newIdx < 0 || newIdx >= state.filtered.length - 1;
+      if (newIdx >= 0) {
+        el.drawerSource.textContent = `${state.selected.source} · ${state.selected.record_id} (${newIdx + 1}/${state.filtered.length})`;
+      }
+    }
   }
 
   function alertMatchesRegion(a, regionKey) {
     if (!regionKey || regionKey === "ALL") return true;
-    if (regionKey === "Europe") return a.region === "Europe" || String(a.jurisdiction || "").startsWith("EU");
-    return a.region === regionKey || a.jurisdiction === regionKey;
+    const j = String(a.jurisdiction || "");
+    if (regionKey === "Europe") return a.region === "Europe" || j.startsWith("EU");
+    if (a.region === regionKey || j === regionKey) return true;
+    if (regionKey === "US") return j === "US" || j === "United States" || j.startsWith("US (");
+    if (regionKey === "UK") return j === "UK" || j === "United Kingdom" || j.startsWith("EU (United Kingdom");
+    return j === `EU (${regionKey})`;
   }
 
   function alertMatchesMarketScope(a) {
-    if (state.proPreview || state.marketMode === "all") return true;
+    if (state.marketMode === "all") return true;
     if (alertMatchesRegion(a, state.homeMarket)) return true;
     if (state.travelPass && state.travelUntilMs > Date.now() && alertMatchesRegion(a, state.travelPass)) {
       return true;
@@ -461,14 +585,15 @@
   }
 
   function renderMarketControls() {
-    const isHome = !state.proPreview && state.marketMode === "home";
+    const isHome = state.marketMode === "home";
+    const jCount = state.analytics?.jurisdiction_count || new Set(state.alerts.map((a) => a.jurisdiction).filter(Boolean)).size || 85;
     el.marketModeAll?.classList.toggle("active", !isHome);
     el.marketModeHome?.classList.toggle("active", isHome);
     if (el.homeMarketSelect) el.homeMarketSelect.value = state.homeMarket;
     if (el.travelPassSelect) el.travelPassSelect.value = state.travelPass;
     if (el.travelPassStatus) {
       if (!isHome) {
-        el.travelPassStatus.textContent = "ALL 89 JURISDICTIONS ACTIVE";
+        el.travelPassStatus.textContent = `ALL ${jCount} JURISDICTIONS ACTIVE`;
       } else if (state.travelPass && state.travelUntilMs > Date.now()) {
         const daysLeft = Math.max(1, Math.ceil((state.travelUntilMs - Date.now()) / 86400000));
         el.travelPassStatus.textContent = `HOME: ${state.homeMarket.toUpperCase()} + ✈ ${state.travelPass.toUpperCase()} (${daysLeft}D LEFT)`;
@@ -493,7 +618,8 @@
       if (state.barcodesOnly) params.set("gtin", "1");
       if (state.watchlistOnly) params.set("wl", "1");
       if (state.savedOnly) params.set("saved", "1");
-      if (state.viewMode !== "table") params.set("view", state.viewMode);
+      if (state.viewMode !== "cards") params.set("view", state.viewMode);
+      if (state.mainTab === "insights") params.set("tab", "insights");
       if (state.selected?.record_id) params.set("record", state.selected.record_id);
       const qs = params.toString();
       const target = qs ? `${location.pathname}?${qs}` : location.pathname;
@@ -522,6 +648,7 @@
       if (params.get("view") === "cards" || params.get("view") === "table") {
         state.viewMode = params.get("view");
       }
+      if (params.get("tab") === "insights") state.mainTab = "insights";
       if (params.has("record")) state.pendingRecordId = params.get("record") || "";
     } catch (_) {}
   }
@@ -539,6 +666,7 @@
     if (el.savedOnlyFilter) el.savedOnlyFilter.checked = state.savedOnly;
     el.viewTableBtn.classList.toggle("active", state.viewMode === "table");
     el.viewCardsBtn.classList.toggle("active", state.viewMode === "cards");
+    updateMoreFiltersBadge();
   }
 
   function renderWatchlist() {
@@ -589,7 +717,7 @@
       if (m && m !== "Not specified" && m !== "Unbranded / Not specified") {
         mfrCounts.set(m, (mfrCounts.get(m) || 0) + 1);
       }
-      if (a.origin_country && a.origin_country !== "unknown") originsSet.add(a.origin_country);
+      if (a.origin_country && a.origin_country.trim().toLowerCase() !== "unknown") originsSet.add(a.origin_country);
       (a.triggers || []).forEach((t) => triggersSet.add(t));
     });
 
@@ -665,16 +793,17 @@
       return;
     }
     el.earlyLagList.innerHTML = prePub
-      .map(
-        (item) => `
+      .map((item) => {
+        const href = safeUrl(item.url);
+        return `
         <li class="lag-item">
           <div class="lag-meta">
             <span>${esc(item.category)}</span>
             <span>${esc(item.lag_or_effective_date || item.published_date)}</span>
           </div>
-          <a href="${esc(item.url)}" target="_blank" rel="noopener">${esc(item.title)}</a>
-        </li>`
-      )
+          ${href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(item.title)}</a>` : `<span>${esc(item.title)}</span>`}
+        </li>`;
+      })
       .join("");
   }
 
@@ -713,9 +842,9 @@
     el.kpiPhotos.textContent = `${photoCnt.toLocaleString()} (${pctPhotos}%)`;
     el.kpiGtin.textContent = gtinCnt.toLocaleString();
     el.kpiVelocityDelta.textContent = priorAvg > 0.5 ? `${pctDelta >= 0 ? "+" : ""}${pctDelta}% vs 7-wk avg` : "7d window";
-    el.kpiVelocityDelta.style.color = pctDelta > 5 ? "var(--rose)" : pctDelta < -5 ? "var(--emerald)" : "var(--cyan)";
+    el.kpiVelocityDelta.style.color = pctDelta > 5 ? "#c81e1e" : pctDelta < -5 ? "#15803d" : "#4b39ee";
 
-    // Render pure SVG weekly trend bar + polyline (0 external dependencies)
+    // Render pure SVG weekly trend bar + polyline (RecallScope indigo palette)
     const w = 220;
     const h = 46;
     const maxVal = Math.max(1, ...weekBuckets);
@@ -727,7 +856,7 @@
         const bh = Math.max(3, Math.round((v / maxVal) * (h - 10)));
         const x = i * (barW + gap);
         const y = h - bh;
-        const fill = i === 7 ? "#38bdf8" : "rgba(99, 102, 241, 0.45)";
+        const fill = i === 7 ? "#4b39ee" : "#dcd8fe";
         return `<rect x="${x.toFixed(1)}" y="${y}" width="${barW}" height="${bh}" rx="3" fill="${fill}"><title>Wk -${7 - i}: ${v} alerts</title></rect>`;
       })
       .join("");
@@ -743,7 +872,7 @@
     el.velocitySparkline.innerHTML = `
       <svg class="sparkline-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
         ${barsSvg}
-        <polyline fill="none" stroke="#5cc0b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="${points}" />
+        <polyline fill="none" stroke="#221973" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="${points}" />
       </svg>`;
   }
 
@@ -832,6 +961,9 @@
         .filter((k) => k !== "ALL" && counts[k] > 0)
         .sort((a, b) => counts[b] - counts[a] || a.localeCompare(b)),
     ];
+    if (el.activeStreamsCount) {
+      el.activeStreamsCount.textContent = `${orderedSources.length - 1} active portals`;
+    }
     el.sourceTabs.innerHTML = orderedSources
       .map(
         (key) => `
@@ -924,7 +1056,7 @@
       if (q) {
         if (vinInfo && vinInfo.make) {
           const hitExact = a._hay.includes(q);
-          const hitMake = a._hay.includes(vinInfo.make.toLowerCase()) && /\b(vehicle|car|suv|truck|motorcycle|tire|airbag|brake|tc|nhtsa|dvsa)\b/i.test(a._hay);
+          const hitMake = a._hay.includes(vinInfo.make.toLowerCase()) && VEHICLE_HAY_RE.test(a._hay);
           if (!hitExact && !hitMake) return false;
         } else if (!a._hay.includes(q)) {
           return false;
@@ -934,6 +1066,7 @@
     });
     sortFiltered();
     syncUrlState();
+    updateMoreFiltersBadge();
     renderKpiAndVelocity();
     renderLedger();
   }
@@ -979,7 +1112,7 @@
     if (!isCards) {
       el.feedTbody.innerHTML = slice
         .map((item, idx) => {
-          const firstPhoto = (item.image_urls || [])[0];
+          const firstPhoto = safeUrl((item.image_urls || [])[0]);
           const photoHtml = firstPhoto
             ? `<div class="thumb-box"><img class="thumb-img" src="${esc(firstPhoto)}" alt="${esc(item.title)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentElement.innerHTML='<span class=thumb-empty>N/A</span>'" /></div>`
             : `<div class="thumb-box"><span class="thumb-empty">NO IMG</span></div>`;
@@ -1015,9 +1148,9 @@
     } else {
       el.cardsGrid.innerHTML = slice
         .map((item, idx) => {
-          const firstPhoto = (item.image_urls || [])[0];
+          const firstPhoto = safeUrl((item.image_urls || [])[0]);
           const mediaHtml = firstPhoto
-            ? `<img src="${esc(firstPhoto)}" alt="${esc(item.title)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" />`
+            ? `<img src="${esc(firstPhoto)}" alt="${esc(item.title)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'thumb-empty',textContent:'IMAGE UNAVAILABLE'}))" />`
             : `<span class="thumb-empty">NO PRODUCT PHOTO</span>`;
           const reasonShort = (item.ban_reason || item.hazard_type || "").slice(0, 150);
           const triggersHtml = (item.triggers || []).slice(0, 3).map((t) => `<span class="trig-tag">${esc(t)}</span>`).join("");
@@ -1025,6 +1158,7 @@
             ? `<div class="card-retailers"><span>Retailers:</span>${renderRetailersBadges(item, 3)}</div>`
             : "";
           const isSaved = state.savedIds.has(item.record_id);
+          const sourceLabel = SOURCE_LABELS[item.source] || item.source;
           return `
             <article class="recall-card" data-idx="${idx}">
               <div class="recall-card-media">
@@ -1032,14 +1166,14 @@
                 <div class="recall-card-badges">
                   <span class="jur-pill">${esc(item.jurisdiction)}</span>
                   <span>
-                    <span class="score-badge ${scoreClass(item.severity_score)}">${item.severity_score}</span>
+                    <span class="score-badge ${scoreClass(item.severity_score)}">${riskLabel(item.severity_score)}</span>
                     <button type="button" class="row-save-btn ${isSaved ? "saved" : ""}" data-save-id="${esc(item.record_id)}" title="Save recall">${isSaved ? "★" : "☆"}</button>
                   </span>
                 </div>
               </div>
               <div class="recall-card-body">
                 <div class="recall-card-meta">
-                  <span>${esc(item.source)}</span>
+                  <span>${esc(sourceLabel)}</span>
                   <span>${esc(item.published_date)}</span>
                 </div>
                 <div class="recall-card-title">${esc(item.title)}</div>
@@ -1054,24 +1188,25 @@
     }
   }
 
-  function openDrawerByIndex(idx) {
-    if (idx < 0 || idx >= state.filtered.length) return;
+  function openDrawerForAlert(item, idx = -1) {
+    if (!item) return;
     state.selectedIndex = idx;
-    const item = state.filtered[idx];
     state.selected = item;
 
     el.drawerPrev.disabled = idx <= 0;
-    el.drawerNext.disabled = idx >= state.filtered.length - 1;
-    el.drawerSource.textContent = `${item.source} · ${item.record_id} (${idx + 1}/${state.filtered.length})`;
+    el.drawerNext.disabled = idx < 0 || idx >= state.filtered.length - 1;
+    el.drawerSource.textContent = idx >= 0
+      ? `${SOURCE_LABELS[item.source] || item.source} (${idx + 1}/${state.filtered.length})`
+      : `${SOURCE_LABELS[item.source] || item.source}`;
     el.drawerTitle.textContent = item.title;
 
-    const imgs = item.image_urls || [];
+    const imgs = (item.image_urls || []).map(safeUrl).filter(Boolean);
     if (imgs.length) {
       el.drawerGallery.classList.remove("hidden");
       el.drawerGallery.innerHTML = imgs
         .map(
           (u) =>
-            `<a href="${esc(u)}" target="_blank" rel="noopener"><img class="drawer-photo" src="${esc(u)}" alt="${esc(item.title)}" referrerpolicy="no-referrer" /></a>`
+            `<a href="${esc(u)}" target="_blank" rel="noopener"><img class="drawer-photo" src="${esc(u)}" alt="${esc(item.title)}" referrerpolicy="no-referrer" onerror="this.closest('a')?.remove()" /></a>`
         )
         .join("");
     } else {
@@ -1081,13 +1216,13 @@
 
     el.drawerMeta.innerHTML = `
       <div><strong>Date:</strong> ${esc(item.published_date)}</div>
-      <div><strong>Score:</strong> ${item.severity_score}/100</div>
-      <div><strong>Manufacturer:</strong> ${esc(item.manufacturer || "Not specified")}</div>
-      <div><strong>Origin:</strong> ${esc(item.origin_country)}</div>
-      <div><strong>Jurisdiction:</strong> ${esc(item.jurisdiction)}</div>
+      <div><strong>Risk Level:</strong> ${riskLabel(item.severity_score)} (${item.severity_score}/100)</div>
+      <div><strong>Brand / Maker:</strong> ${esc(item.manufacturer || "Not specified")}</div>
+      <div><strong>Made In:</strong> ${esc(item.origin_country)}</div>
+      <div><strong>Country:</strong> ${esc(item.jurisdiction)}</div>
       <div><strong>Region:</strong> ${esc(item.region || "Global")}</div>
       <div><strong>Category:</strong> ${esc(item.category)}</div>
-      <div><strong>Retailers:</strong> ${esc(item._retailerStr || "Not specified")}</div>
+      <div><strong>Sold At:</strong> ${esc(item._retailerStr || "Not specified")}</div>
     `;
     el.drawerReason.textContent = item.ban_reason || item.hazard_type || "No detailed reason provided.";
     const idParts = [];
@@ -1103,7 +1238,14 @@
     el.drawerTriggers.innerHTML = (item.triggers || []).length
       ? item.triggers.map((t) => `<span class="trig-tag">${esc(t)}</span>`).join("")
       : `<span class="record-sub">No normalized chemical/hazard tag extracted</span>`;
-    el.drawerLink.href = item.url || "#";
+    const officialUrl = safeUrl(item.url);
+    if (officialUrl) {
+      el.drawerLink.href = officialUrl;
+      el.drawerLink.classList.remove("hidden");
+    } else {
+      el.drawerLink.removeAttribute("href");
+      el.drawerLink.classList.add("hidden");
+    }
     if (el.drawerSaveBtn) {
       el.drawerSaveBtn.textContent = state.savedIds.has(item.record_id) ? "★ Saved Recall" : "☆ Save Recall";
     }
@@ -1114,6 +1256,11 @@
     syncUrlState();
   }
 
+  function openDrawerByIndex(idx) {
+    if (idx < 0 || idx >= state.filtered.length) return;
+    openDrawerForAlert(state.filtered[idx], idx);
+  }
+
   function closeDrawer() {
     el.drawerBackdrop.classList.add("hidden");
     el.drawerBackdrop.setAttribute("aria-hidden", "true");
@@ -1122,17 +1269,26 @@
     syncUrlState();
   }
 
+  function escapeCsvCell(v) {
+    let s = String(Array.isArray(v) ? v.join(" | ") : v ?? "");
+    if (/^[=+@\t\r]/.test(s)) s = `'${s}`;
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+
   function exportFilteredCsv() {
+    if (!state.filtered.length) {
+      alert("No records match current filters to export.");
+      return;
+    }
     const sample = state.filtered.slice(0, 25);
     const cols = [
       "severity_score", "source", "record_id", "published_date", "region", "jurisdiction",
       "manufacturer", "origin_country", "channels", "sold_at", "category", "barcodes",
       "batch_or_model", "ban_reason", "remedy_contact", "title", "image_urls", "url",
     ];
-    const escapeCsv = (v) => `"${String(Array.isArray(v) ? v.join(" | ") : v ?? "").replace(/"/g, '""')}"`;
     const lines = [cols.join(",")];
-    sample.forEach((row) => lines.push(cols.map((c) => escapeCsv(row[c])).join(",")));
-    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    sample.forEach((row) => lines.push(cols.map((c) => escapeCsvCell(row[c])).join(",")));
+    const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -1144,6 +1300,18 @@
   }
 
   function bindEvents() {
+    el.navTabRecalls?.addEventListener("click", () => switchMainTab("recalls"));
+    el.navTabInsights?.addEventListener("click", () => switchMainTab("insights"));
+    el.navGetAlertsBtn?.addEventListener("click", () => {
+      const target = document.getElementById("pro-access");
+      switchMainTab("insights", target);
+    });
+    el.toggleMoreFiltersBtn?.addEventListener("click", () => {
+      state.moreFiltersOpen = !state.moreFiltersOpen;
+      el.moreFiltersPanel?.classList.toggle("hidden", !state.moreFiltersOpen);
+      el.toggleMoreFiltersBtn?.setAttribute("aria-expanded", String(state.moreFiltersOpen));
+    });
+
     let searchTimer = null;
     el.searchInput.addEventListener("input", (e) => {
       state.query = e.target.value;
@@ -1160,6 +1328,15 @@
 
     el.toggleProModeBtn?.addEventListener("click", () => {
       state.proPreview = !state.proPreview;
+      if (state.proPreview) {
+        state.marketMode = "all";
+        saveStorage(MARKET_KEY, {
+          mode: state.marketMode,
+          home: state.homeMarket,
+          travelPass: state.travelPass,
+          travelUntilMs: state.travelUntilMs,
+        });
+      }
       saveStorage(PRO_MODE_KEY, state.proPreview);
       renderMarketControls();
       renderWatchlist();
@@ -1216,6 +1393,7 @@
       state.source = btn.dataset.source || "ALL";
       renderAnalytics();
       applyFilters();
+      switchMainTab("recalls", el.feedSection);
     });
 
     el.spikeRegionFilter.addEventListener("change", (e) => {
@@ -1239,6 +1417,7 @@
       state.region = state.spikeRegion;
       el.regionFilter.value = state.region;
       applyFilters();
+      switchMainTab("recalls", el.feedSection);
     });
 
     el.viewTableBtn.addEventListener("click", () => {
@@ -1333,11 +1512,6 @@
     });
     el.marketModeHome?.addEventListener("click", () => {
       state.marketMode = "home";
-      if (state.proPreview) {
-        state.proPreview = false;
-        saveStorage(PRO_MODE_KEY, false);
-        renderWatchlist();
-      }
       persistMarket();
     });
     el.homeMarketSelect?.addEventListener("change", (e) => {
@@ -1352,9 +1526,9 @@
       persistMarket();
     });
 
-    el.shareViewBtn.addEventListener("click", () => {
-      navigator.clipboard?.writeText(location.href);
-      el.shareViewBtn.textContent = "URL Copied ✓";
+    el.shareViewBtn.addEventListener("click", async () => {
+      const ok = await copyToClipboard(location.href);
+      el.shareViewBtn.textContent = ok ? "URL Copied ✓" : "Copy Failed";
       setTimeout(() => {
         el.shareViewBtn.textContent = "Share URL 🔗";
       }, 1500);
@@ -1368,6 +1542,7 @@
         state.channel = ch;
         el.channelFilter.value = ch;
         applyFilters();
+        switchMainTab("recalls", el.feedSection);
       }
     });
 
@@ -1379,6 +1554,7 @@
         state.origin = origin;
         el.originFilter.value = origin;
         applyFilters();
+        switchMainTab("recalls", el.feedSection);
       }
     });
 
@@ -1424,19 +1600,19 @@
       renderPoster(state.selected);
       window.print();
     });
-    el.drawerShareBtn?.addEventListener("click", () => {
+    el.drawerShareBtn?.addEventListener("click", async () => {
       if (!state.selected) return;
       syncUrlState();
-      navigator.clipboard?.writeText(location.href);
-      el.drawerShareBtn.textContent = "Link Copied ✓";
+      const ok = await copyToClipboard(location.href);
+      el.drawerShareBtn.textContent = ok ? "Link Copied ✓" : "Copy Failed";
       setTimeout(() => {
         el.drawerShareBtn.textContent = "Copy Direct Link";
       }, 1400);
     });
-    el.drawerCopy.addEventListener("click", () => {
+    el.drawerCopy.addEventListener("click", async () => {
       if (!state.selected) return;
-      navigator.clipboard?.writeText(JSON.stringify(state.selected, null, 2));
-      el.drawerCopy.textContent = "Copied JSON ✓";
+      const ok = await copyToClipboard(JSON.stringify(state.selected, null, 2));
+      el.drawerCopy.textContent = ok ? "Copied JSON ✓" : "Copy Failed";
       setTimeout(() => {
         el.drawerCopy.textContent = "Copy JSON Record";
       }, 1400);
@@ -1542,8 +1718,17 @@
     });
 
     el.subPreviewBtn?.addEventListener("click", () => {
+      state.marketMode = "all";
       state.region = state.subRegions.size === 1 ? [...state.subRegions][0] : "ALL";
       state.source = state.subSources.size === 1 ? [...state.subSources][0] : "ALL";
+      state.channel = "ALL";
+      state.manufacturer = "ALL";
+      state.origin = "ALL";
+      state.trigger = "ALL";
+      state.photosOnly = false;
+      state.barcodesOnly = false;
+      state.watchlistOnly = false;
+      state.savedOnly = false;
       state.minScore = state.subMinScore;
       if (state.subKeyword.trim()) {
         state.query = state.subKeyword.trim();
@@ -1553,16 +1738,17 @@
         state.query = "";
       }
       el.searchInput.value = state.query;
+      renderMarketControls();
       syncFilterControlsFromState();
       renderAnalytics();
       applyFilters();
-      el.tableFrame?.scrollIntoView({ behavior: "smooth", block: "start" });
+      switchMainTab("recalls", el.feedSection || el.tableFrame);
     });
 
-    el.subCopyBtn?.addEventListener("click", () => {
+    el.subCopyBtn?.addEventListener("click", async () => {
       const cfg = buildSubConfig();
-      navigator.clipboard?.writeText(JSON.stringify(cfg, null, 2));
-      el.subCopyBtn.textContent = "Copied Config JSON ✓";
+      const ok = await copyToClipboard(JSON.stringify(cfg, null, 2));
+      el.subCopyBtn.textContent = ok ? "Copied Config JSON ✓" : "Copy Failed";
       setTimeout(() => {
         el.subCopyBtn.textContent = "Copy Alert Routing JSON Config";
       }, 1500);
@@ -1607,7 +1793,11 @@
       const tab = e.target.closest(".tool-tab[data-tool]");
       if (!tab) return;
       const key = tab.dataset.tool;
-      el.powerToolTabs.querySelectorAll(".tool-tab").forEach((t) => t.classList.toggle("active", t === tab));
+      el.powerToolTabs.querySelectorAll(".tool-tab").forEach((t) => {
+        const isActive = t === tab;
+        t.classList.toggle("active", isActive);
+        t.setAttribute("aria-selected", String(isActive));
+      });
       document.querySelectorAll(".tool-panel").forEach((p) => p.classList.toggle("active", p.dataset.toolPanel === key));
     });
 
@@ -1630,21 +1820,48 @@
     el.bulkResults?.addEventListener("click", (e) => {
       const btn = e.target.closest("button[data-bulk-q]");
       if (!btn) return;
+      state.marketMode = "all";
+      state.source = "ALL";
+      state.region = "ALL";
+      state.channel = "ALL";
+      state.manufacturer = "ALL";
+      state.origin = "ALL";
+      state.trigger = "ALL";
+      state.minScore = 0;
+      state.photosOnly = false;
+      state.barcodesOnly = false;
+      state.watchlistOnly = false;
+      state.savedOnly = false;
       state.query = btn.dataset.bulkQ || "";
       el.searchInput.value = state.query;
+      renderMarketControls();
+      syncFilterControlsFromState();
+      renderAnalytics();
       applyFilters();
-      el.tableFrame?.scrollIntoView({ behavior: "smooth", block: "start" });
+      switchMainTab("recalls", el.feedSection || el.tableFrame);
     });
 
     el.riskCalcBtn?.addEventListener("click", runSupplierRiskCalc);
     el.riskFilterBtn?.addEventListener("click", () => {
+      state.marketMode = "all";
+      state.source = "ALL";
+      state.region = "ALL";
+      state.manufacturer = "ALL";
+      state.trigger = "ALL";
+      state.minScore = 0;
+      state.photosOnly = false;
+      state.barcodesOnly = false;
+      state.watchlistOnly = false;
+      state.savedOnly = false;
       state.origin = el.riskOrigin?.value || "ALL";
       state.channel = el.riskChannel?.value || "ALL";
       state.query = el.riskCategory?.value.trim() || "";
       el.searchInput.value = state.query;
+      renderMarketControls();
       syncFilterControlsFromState();
+      renderAnalytics();
       applyFilters();
-      el.tableFrame?.scrollIntoView({ behavior: "smooth", block: "start" });
+      switchMainTab("recalls", el.feedSection || el.tableFrame);
     });
 
     el.ingCheckBtn?.addEventListener("click", runIngredientChecker);
@@ -1665,17 +1882,17 @@
 
     el.webhookFormat?.addEventListener("change", renderWebhookPreview);
     el.webhookRefreshBtn?.addEventListener("click", renderWebhookPreview);
-    el.webhookCopyPayloadBtn?.addEventListener("click", () => {
-      navigator.clipboard?.writeText(el.webhookPreviewCode?.textContent || "");
-      el.webhookCopyPayloadBtn.textContent = "Copied Payload ✓";
+    el.webhookCopyPayloadBtn?.addEventListener("click", async () => {
+      const ok = await copyToClipboard(el.webhookPreviewCode?.textContent || "");
+      el.webhookCopyPayloadBtn.textContent = ok ? "Copied Payload ✓" : "Copy Failed";
       setTimeout(() => {
         el.webhookCopyPayloadBtn.textContent = "Copy Sample Payload";
       }, 1400);
     });
-    el.webhookCopyUrlBtn?.addEventListener("click", () => {
+    el.webhookCopyUrlBtn?.addEventListener("click", async () => {
       syncUrlState();
-      navigator.clipboard?.writeText(location.href);
-      el.webhookCopyUrlBtn.textContent = "Copied Live URL ✓";
+      const ok = await copyToClipboard(location.href);
+      el.webhookCopyUrlBtn.textContent = ok ? "Copied Live URL ✓" : "Copy Failed";
       setTimeout(() => {
         el.webhookCopyUrlBtn.textContent = "Copy Live Feed Share URL";
       }, 1400);
@@ -1684,10 +1901,25 @@
     el.guidesGrid?.addEventListener("click", (e) => {
       const btn = e.target.closest("button[data-guide-q]");
       if (!btn) return;
+      state.marketMode = "all";
+      state.source = "ALL";
+      state.region = "ALL";
+      state.channel = "ALL";
+      state.manufacturer = "ALL";
+      state.origin = "ALL";
+      state.trigger = "ALL";
+      state.minScore = 0;
+      state.photosOnly = false;
+      state.barcodesOnly = false;
+      state.watchlistOnly = false;
+      state.savedOnly = false;
       state.query = btn.dataset.guideQ || "";
       el.searchInput.value = state.query;
+      renderMarketControls();
+      syncFilterControlsFromState();
+      renderAnalytics();
       applyFilters();
-      el.tableFrame?.scrollIntoView({ behavior: "smooth", block: "start" });
+      switchMainTab("recalls", el.feedSection || el.tableFrame);
     });
   }
 
@@ -1920,8 +2152,11 @@
     const isVin = /^[A-HJ-NPR-Z0-9]{17}$/i.test(clean);
     const vinInfo = isVin ? resolveVinQuery(clean) : null;
     const hits = state.alerts.filter((a) => {
-      if ((a.barcodes || []).some((b) => b.toLowerCase() === low || low.includes(b.toLowerCase()))) return true;
-      if (vinInfo && vinInfo.make && a._hay.includes(vinInfo.make.toLowerCase()) && /\b(vehicle|car|suv|truck|motorcycle|tire|airbag|tc)\b/i.test(a._hay)) {
+      if (low.length >= 2 && (a.barcodes || []).some((b) => {
+        const bl = b.toLowerCase();
+        return bl === low || bl.includes(low) || (low.length >= 6 && low.includes(bl));
+      })) return true;
+      if (vinInfo && vinInfo.make && a._hay.includes(vinInfo.make.toLowerCase()) && VEHICLE_HAY_RE.test(a._hay)) {
         return true;
       }
       return low.length >= 3 && a._hay.includes(low);
@@ -1944,15 +2179,17 @@
       ? `ALERT: ${hits.length} matching recall(s) found for "${clean}"${vinNote}!`
       : `CLEAR in current feed: 0 recall hits for "${clean}"${vinNote}. Add brand/VIN to Watchlist for future alerts.`;
 
-    el.scannerResult.innerHTML = hits.slice(0, 5).map((item) => `
+    el.scannerResult.innerHTML = hits.slice(0, 5).map((item) => {
+      const href = safeUrl(item.url);
+      return `
       <div class="bulk-row hit">
         <div>
           <strong>[${item.severity_score}] ${esc(item.title)}</strong>
           <div class="record-sub">${esc(item.jurisdiction)} · ${esc(item.published_date)} · ${esc(item.ban_reason || item.hazard_type)}</div>
         </div>
-        <a class="ghost-btn" href="${esc(item.url)}" target="_blank" rel="noopener">Official ↗</a>
-      </div>
-    `).join("");
+        ${href ? `<a class="ghost-btn" href="${esc(href)}" target="_blank" rel="noopener">Official ↗</a>` : ""}
+      </div>`;
+    }).join("");
   }
 
   function renderScanHistory() {
@@ -2011,9 +2248,8 @@
       return;
     }
     const cols = ["query", "matches", "top_score", "record_id", "title", "url"];
-    const escCsv = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const csv = [cols.join(","), ...state.bulkMatches.map((r) => cols.map((c) => escCsv(r[c])).join(","))].join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const csv = [cols.join(","), ...state.bulkMatches.map((r) => cols.map((c) => escapeCsvCell(r[c])).join(","))].join("\n");
+    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -2057,6 +2293,9 @@
     { key: "phthalates", label: "Phthalates (DEHP/DBP)", re: /\b(phthalate|dehp|dbp|bbp|dinp|pvc)\b/i },
     { key: "pfas", label: "PFAS / Forever Chemicals", re: /\b(pfas|ptfe|pfoa|pfos|perfluoro)\b/i },
     { key: "lithium_battery", label: "Lithium / Coin Cell Thermal Risk", re: /\b(lithium|li-ion|18650|coin\s*cell|button\s*battery)\b/i },
+    { key: "magnets", label: "High-Powered Magnets (Ingestion)", re: /\b(magnet(?:ic|s)?|neodymium)\b/i },
+    { key: "choking", label: "Small Parts / Choking Hazard", re: /\b(chok(?:ing|e)|small\s+parts|detachable|suffocat)\b/i },
+    { key: "fire_burn", label: "Fire / Burn / Electric Shock", re: /\b(fire|burn|overheat|electric\s+shock|short\s+circuit)\b/i },
     { key: "undeclared_allergen", label: "Major Allergens (Peanut/Milk/Sesame/Gluten)", re: /\b(peanut|milk|lactose|sesame|almond|soy|wheat|gluten|egg)\b/i },
     { key: "salmonella_listeria", label: "Microbiological Risk (Salmonella/Listeria)", re: /\b(salmonella|listeria|e\.?\s*coli)\b/i },
   ];
@@ -2073,7 +2312,10 @@
     el.ingOutput.innerHTML = `
       <div class="tool-summary"><strong>${matchedRules.length} regulatory trigger group(s) detected</strong> across product specification.</div>
       <div class="trigger-row" style="margin-bottom:10px">${matchedRules.map((r) => `<span class="trig-tag">${esc(r.label)}</span>`).join("") || '<span class="mono-pill">No high-priority trigger matched</span>'}</div>
-      ${similar.map((a) => `<div class="bulk-row hit"><span>[${a.severity_score}] ${esc(a.title.slice(0, 82))}</span><a class="ghost-btn" href="${esc(a.url)}" target="_blank" rel="noopener">Source ↗</a></div>`).join("")}
+      ${similar.map((a) => {
+        const href = safeUrl(a.url);
+        return `<div class="bulk-row hit"><span>[${a.severity_score}] ${esc(a.title.slice(0, 82))}</span>${href ? `<a class="ghost-btn" href="${esc(href)}" target="_blank" rel="noopener">Source ↗</a>` : ""}</div>`;
+      }).join("")}
     `;
   }
 
@@ -2083,8 +2325,9 @@
     if (el.posterStatus) {
       el.posterStatus.textContent = `Loaded poster for ${item.record_id} (${item.jurisdiction}, Score ${item.severity_score}/100)`;
     }
-    const img = (item.image_urls || [])[0]
-      ? `<img src="${esc(item.image_urls[0])}" alt="${esc(item.title)}" referrerpolicy="no-referrer" />`
+    const imgSrc = safeUrl((item.image_urls || [])[0]);
+    const img = imgSrc
+      ? `<img src="${esc(imgSrc)}" alt="${esc(item.title)}" referrerpolicy="no-referrer" onerror="this.outerHTML='<div style=\\'border:1px dashed #94a3b8;height:160px;display:flex;align-items:center;justify-content:center;font-size:12px;\\'>Image Unavailable</div>'" />`
       : `<div style="border:1px dashed #94a3b8;height:160px;display:flex;align-items:center;justify-content:center;font-size:12px;">No Image</div>`;
     const sheetHtml = `
       <div class="poster-sheet-head">
@@ -2262,6 +2505,7 @@
     hydrateFilters();
     hydrateStateFromUrl();
     syncFilterControlsFromState();
+    switchMainTab(state.mainTab);
     renderMarketControls();
     renderWatchlist();
     renderEarlyLag();
@@ -2273,7 +2517,12 @@
     if (state.alerts[0]) renderPoster(state.filtered[0] || state.alerts[0]);
     if (state.pendingRecordId) {
       const targetIdx = state.filtered.findIndex((a) => a.record_id === state.pendingRecordId);
-      if (targetIdx >= 0) openDrawerByIndex(targetIdx);
+      if (targetIdx >= 0) {
+        openDrawerByIndex(targetIdx);
+      } else {
+        const directMatch = state.alerts.find((a) => a.record_id === state.pendingRecordId);
+        if (directMatch) openDrawerForAlert(directMatch, -1);
+      }
       state.pendingRecordId = "";
     }
   }

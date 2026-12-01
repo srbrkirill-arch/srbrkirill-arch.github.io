@@ -2407,6 +2407,9 @@ code {
   .search-input-wrap {
     flex-wrap: wrap;
   }
+  #search-input {
+    flex: 1 1 210px;
+  }
   .search-region-wrap {
     border-left: none;
     flex: 1 1 180px;

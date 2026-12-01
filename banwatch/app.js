@@ -1,5 +1,5 @@
 (() => {
-  const APP_BUILD = "20261201-5";
+  const APP_BUILD = "20261201-6";
 
   const ISO2_COUNTRY_NAMES = {
     AR: "Argentina", AT: "Austria", AU: "Australia", BA: "Bosnia and Herzegovina",
@@ -30,14 +30,17 @@
     "Slovak Republic": "Slovakia",
     "Chinese Taipei": "Taiwan",
     "United Kingdom in respect of Northern Ireland": "United Kingdom",
+    "England": "United Kingdom",
     "UK": "United Kingdom",
     "The Netherlands": "Netherlands",
     "People's Republic of China": "China",
     "China (People's Republic of)": "China",
     "United States of America": "United States",
     "United State": "United States",
+    "USA": "United States",
     "US": "United States",
     "US (Pre-Publication)": "United States",
+    "Bolivia (Plurinational State of)": "Bolivia",
     "РОССИЯ": "Russia",
     "Россия": "Russia",
     "RU": "Russia",

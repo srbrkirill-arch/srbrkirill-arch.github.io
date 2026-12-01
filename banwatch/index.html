@@ -4,23 +4,23 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>BANWATCH — Global Recall, Chemical Ban &amp; Early-Lag Regulatory Radar</title>
-  <meta name="description" content="Search live EU Safety Gate product bans, US CPSC recalls, UK FSA food alerts, Federal Register pre-publication rules, and global service blocks in one unified intelligence terminal." />
+  <meta name="description" content="Sub-5ms search across 85+ jurisdictions: EU Safety Gate, Switzerland RecallSwiss, Serbia NEPRO, US CPSC &amp; USDA FSIS, Canada Open Data, Mexico PROFECO, South America, Indonesia BPOM, Japan CAA, China SAMR &amp; South Korea." />
   <link rel="canonical" href="https://srbrkirill-arch.github.io/banwatch/" />
   <meta property="og:title" content="BANWATCH — Global Recall &amp; Regulatory Early-Warning Terminal" />
-  <meta property="og:description" content="Cross-border tracker for dangerous goods recalls, chemical restrictions (cadmium, lead, phthalates, PFAS), pre-publication US filings, and digital blocks." />
+  <meta property="og:description" content="Real-time dark-mode terminal cross-referencing 3,500+ dangerous goods recalls, chemical bans, GTIN/ASIN codes, product photos, and weekly regional threat acceleration." />
   <meta property="og:url" content="https://srbrkirill-arch.github.io/banwatch/" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "Dataset",
     "name": "BANWATCH Global Recall & Early-Lag Ban Dataset",
-    "description": "Normalized multi-jurisdiction feed combining EU Safety Gate (RAPEX), US CPSC Recalls, UK FSA Alerts, US Federal Register Public Inspection Desk, and OONI confirmed blocks.",
+    "description": "Normalized multi-jurisdiction feed across Europe, North & South America, and Asia-Pacific.",
     "license": "https://creativecommons.org/licenses/by/4.0/"
   }
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -29,12 +29,12 @@
       <div class="brand">
         <span class="brand-mark" aria-hidden="true"></span>
         <span class="brand-name">BANWATCH</span>
-        <span class="brand-sub">GLOBAL REGULATORY &amp; RECALL INTELLIGENCE</span>
+        <span class="brand-sub">GLOBAL COMPLIANCE &amp; RECALL INTELLIGENCE</span>
       </div>
       <div class="topbar-meta">
         <span class="mono-pill" id="meta-updated">SYNC: LOADING…</span>
-        <span class="mono-pill accent" id="meta-count">0 RECORDS</span>
-        <a class="nav-cta" href="#pro-access">Full Dataset / Alerts</a>
+        <span class="mono-pill accent" id="meta-count">LOADING FEED…</span>
+        <a class="nav-cta" href="#pro-access">Data &amp; API Access</a>
       </div>
     </div>
   </div>
@@ -42,12 +42,11 @@
   <header class="hero">
     <div class="shell hero-grid">
       <div class="hero-copy">
-        <p class="eyebrow">EU (27+ EEA) • FR • IE • UK • US • LATAM (OECD) • JAPAN • CHINA • SOUTH KOREA • OONI</p>
+        <p class="eyebrow">EUROPE (46) • NORTH AMERICA (13) • SOUTH AMERICA (11) • PACIFIC &gt;100M / APAC (13)</p>
         <h1>Track product bans, toxic recalls &amp; <em>pre-publication</em> rules before the market reacts.</h1>
         <p class="lead">
-          One normalized terminal cross-referencing dangerous consumer goods, chemical violations
-          (cadmium, lead, phthalates, lithium), food allergen alerts, 24–72h early US regulatory filings,
-          and confirmed network blocks worldwide.
+          One unified obsidian terminal cross-referencing 36+ national safety portals, chemical restrictions
+          (cadmium, lead, phthalates, PFAS, lithium), GTIN/ASIN codes, manufacturer dossiers, and weekly threat velocity.
         </p>
 
         <div class="search-dock" role="search">
@@ -56,11 +55,12 @@
             <input
               id="search-input"
               type="search"
-              placeholder="Search EAN/GTIN barcode, ASIN, batch/lot, brand, marketplace, or substance (e.g. 3355991220164, Amazon, cadmium)…"
+              placeholder="Search GTIN/EAN, ASIN, brand, country, batch, or substance (press / to focus)…"
               autocomplete="off"
             />
+            <span class="kbd-hint" aria-hidden="true">/</span>
             <button id="add-watchlist-btn" class="ghost-btn accent-ghost" type="button" title="Save current query to My Watchlist">+ Watchlist</button>
-            <button id="clear-search" class="ghost-btn" type="button" title="Clear search">Reset</button>
+            <button id="clear-search" class="ghost-btn" type="button" title="Reset all filters">Reset</button>
           </div>
           <div class="quick-chips" aria-label="Trending lookup shortcuts">
             <span class="chip-label">Quick checks:</span>
@@ -69,7 +69,8 @@
             <button class="chip" data-query="phthalates" type="button">Phthalates</button>
             <button class="chip" data-query="lithium" type="button">Lithium / Fire</button>
             <button class="chip" data-query="Amazon" type="button">Amazon</button>
-            <button class="chip" data-query="milk" type="button">Allergens</button>
+            <button class="chip" data-query="Temu" type="button">Temu</button>
+            <button class="chip" data-query="salmonella" type="button">Salmonella</button>
             <button class="chip" data-query="export" type="button">Export / Tariff</button>
           </div>
           <div id="watchlist-bar" class="watchlist-bar">
@@ -91,12 +92,48 @@
   </header>
 
   <main class="shell">
+    <!-- Live KPI Telemetry Strip -->
+    <section class="kpi-ribbon" aria-label="Live Telemetry Overview">
+      <div class="kpi-tile">
+        <span class="kpi-label">Active Match</span>
+        <strong id="kpi-filtered" class="kpi-value">—</strong>
+        <span class="kpi-sub" id="kpi-total-sub">of total feed</span>
+      </div>
+      <div class="kpi-tile">
+        <span class="kpi-label">This Week (7d)</span>
+        <strong id="kpi-weekly" class="kpi-value kpi-cyan">—</strong>
+        <span class="kpi-sub">alerts in latest 7 days</span>
+      </div>
+      <div class="kpi-tile">
+        <span class="kpi-label">Jurisdictions</span>
+        <strong id="kpi-jurisdictions" class="kpi-value kpi-teal">—</strong>
+        <span class="kpi-sub">in current slice</span>
+      </div>
+      <div class="kpi-tile">
+        <span class="kpi-label">Photo Coverage</span>
+        <strong id="kpi-photos" class="kpi-value">—</strong>
+        <span class="kpi-sub">visual product evidence</span>
+      </div>
+      <div class="kpi-tile">
+        <span class="kpi-label">GTIN / ASIN Matched</span>
+        <strong id="kpi-gtin" class="kpi-value kpi-amber">—</strong>
+        <span class="kpi-sub">trackable SKU barcodes</span>
+      </div>
+      <div class="kpi-tile kpi-chart-tile">
+        <div class="kpi-chart-head">
+          <span class="kpi-label">8-Week Weekly Velocity</span>
+          <span id="kpi-velocity-delta" class="mono-note">7d trend</span>
+        </div>
+        <div id="velocity-sparkline" class="sparkline-box" aria-hidden="true"></div>
+      </div>
+    </section>
+
     <!-- Derived Analytics Strip -->
     <section class="intel-strip intel-strip-4" aria-label="Derived Concentration Intelligence">
       <div class="intel-card">
         <div class="intel-head">
           <h2>Active Streams</h2>
-          <span class="mono-note">Click source to filter</span>
+          <span class="mono-note">36 global portals</span>
         </div>
         <div id="source-tabs" class="source-pills"></div>
       </div>
@@ -130,18 +167,22 @@
       <div class="intel-card">
         <div class="intel-head">
           <h2>Origin → Hazard Clusters</h2>
-          <span class="mono-note">EU + US cross-border concentration</span>
+          <span class="mono-note">Cross-border concentration</span>
         </div>
         <div id="cluster-bars" class="bar-list"></div>
       </div>
     </section>
 
-    <!-- Main Filter + Data Table -->
+    <!-- Main Filter + Data Ledger -->
     <section class="feed-section" aria-label="Live Regulatory & Recall Feed">
       <div class="feed-toolbar">
         <div class="toolbar-left">
           <h2 class="section-title">Unified Intelligence Ledger</h2>
-          <span id="visible-count" class="mono-pill">Showing 0</span>
+          <span id="visible-count" class="mono-pill">Loading…</span>
+          <div class="view-toggle" role="group" aria-label="Switch table or visual cards view">
+            <button id="view-table-btn" class="dir-btn active" type="button">☰ Table</button>
+            <button id="view-cards-btn" class="dir-btn" type="button">⊞ Cards</button>
+          </div>
         </div>
         <div class="toolbar-controls">
           <label class="select-wrap">
@@ -153,7 +194,7 @@
           <label class="select-wrap">
             <span>Channel</span>
             <select id="channel-filter">
-              <option value="ALL">All Channels / Marketplaces</option>
+              <option value="ALL">All Channels</option>
             </select>
           </label>
           <label class="select-wrap">
@@ -188,35 +229,41 @@
           </label>
           <label class="checkbox-pill">
             <input id="barcode-only-filter" type="checkbox" />
-            <span>With GTIN/ASIN</span>
+            <span>GTIN/ASIN</span>
           </label>
           <label class="checkbox-pill">
             <input id="watchlist-only-filter" type="checkbox" />
             <span>Watchlist (<span id="watchlist-match-count">0</span>)</span>
           </label>
-          <button id="export-csv-btn" class="action-btn" type="button">Export Filtered CSV (Free 25)</button>
+          <button id="share-view-btn" class="ghost-btn" type="button" title="Copy shareable URL for current filters">Share URL 🔗</button>
+          <button id="export-csv-btn" class="action-btn" type="button">Export CSV (Top 25)</button>
         </div>
       </div>
 
-      <div class="table-frame">
+      <div id="table-frame" class="table-frame">
         <table class="ledger-table">
           <thead>
             <tr>
               <th>Photo</th>
-              <th>Score</th>
-              <th>Source &amp; Date</th>
-              <th>Manufacturer / Org</th>
-              <th>Origin</th>
+              <th class="sortable" data-sort="score">Score <span class="sort-ind">↓</span></th>
+              <th class="sortable" data-sort="date">Source &amp; Date <span class="sort-ind"></span></th>
+              <th class="sortable" data-sort="manufacturer">Manufacturer / Org <span class="sort-ind"></span></th>
+              <th class="sortable" data-sort="origin">Origin <span class="sort-ind"></span></th>
               <th>Product &amp; Category</th>
               <th>Ban Reason / Причина запрета</th>
               <th>Triggers</th>
             </tr>
           </thead>
-          <tbody id="feed-tbody"></tbody>
+          <tbody id="feed-tbody">
+            <tr class="skeleton-row"><td colspan="8">Loading global safety telemetry stream…</td></tr>
+          </tbody>
         </table>
       </div>
+
+      <div id="cards-grid" class="cards-grid hidden" aria-label="Visual Recall Cards"></div>
+
       <div id="empty-state" class="empty-state hidden">
-        No records match your current filters. Try clearing the search box or resetting source filters.
+        No records match your current filters. Try clearing the search box or resetting filters.
       </div>
       <div id="load-more-wrap" class="load-more-wrap hidden">
         <button id="load-more-btn" class="action-btn" type="button">Load +150 more records</button>
@@ -229,8 +276,8 @@
         <span class="offer-tag">DATA ASSET • CSV / PARQUET / JSONL</span>
         <h3>Full Historical Archive &amp; Weekly Diffs</h3>
         <p>
-          Stop scraping 5 fragmented portals. Get clean, deduplicated EU Safety Gate (weekly XML history),
-          US CPSC, UK FSA, Federal Register pre-notices, and OONI block telemetry mapped to a single schema.
+          Stop scraping 36 fragmented portals. Get clean, deduplicated EU Safety Gate, Switzerland RecallSwiss,
+          Serbia NEPRO, US CPSC/FSIS, Canada, Mexico PROFECO, South America, and APAC alerts mapped to one schema.
         </p>
         <ul class="offer-list">
           <li>Normalized chemical &amp; hazard taxonomy (<code>cadmium</code>, <code>phthalates</code>, <code>lithium_battery</code>, etc.)</li>
@@ -288,8 +335,8 @@
   <footer class="site-footer">
     <div class="shell footer-inner">
       <div>
-        <strong>BANWATCH</strong> — Built on open official feeds (EU Safety Gate, US CPSC, US Federal Register, UK FSA, OONI).
-        Data is provided for informational &amp; compliance research; verify critical actions on primary agency links.
+        <strong>BANWATCH</strong> — Open compliance intelligence across 89+ jurisdictions.
+        Verify critical regulatory actions directly on primary authority links.
       </div>
       <div class="footer-links">
         <a href="https://srbrkirill-arch.github.io/">Kirill Lab Storefront</a>
@@ -303,7 +350,11 @@
     <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
       <div class="drawer-head">
         <span id="drawer-source" class="mono-pill">SOURCE</span>
-        <button id="drawer-close" class="ghost-btn" type="button" aria-label="Close details">Close ✕</button>
+        <div class="drawer-nav-group">
+          <button id="drawer-prev" class="ghost-btn" type="button" title="Previous record (←)">← Prev</button>
+          <button id="drawer-next" class="ghost-btn" type="button" title="Next record (→)">Next →</button>
+          <button id="drawer-close" class="ghost-btn" type="button" aria-label="Close details">Close ✕</button>
+        </div>
       </div>
       <h2 id="drawer-title" class="drawer-title"></h2>
       <div id="drawer-gallery" class="drawer-gallery hidden"></div>
@@ -339,7 +390,6 @@
     </aside>
   </div>
 
-  <script src="data/feed.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

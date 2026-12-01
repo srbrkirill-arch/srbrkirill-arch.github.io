@@ -42,21 +42,20 @@
   };
 
   const WATCHLIST_KEY = "banwatch_watchlist_v1";
+  const VIEW_KEY = "banwatch_view_mode_v1";
 
-  function loadWatchlist() {
+  function loadStorage(key, fallback) {
     try {
-      const raw = localStorage.getItem(WATCHLIST_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return parsed.filter(Boolean).slice(0, 12);
-      }
-    } catch (_) {}
-    return ["Amazon", "lithium", "cadmium"];
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (_) {
+      return fallback;
+    }
   }
 
-  function saveWatchlist(list) {
+  function saveStorage(key, val) {
     try {
-      localStorage.setItem(WATCHLIST_KEY, JSON.stringify(list));
+      localStorage.setItem(key, JSON.stringify(val));
     } catch (_) {}
   }
 
@@ -64,6 +63,7 @@
     alerts: [],
     analytics: {},
     generatedAt: "",
+    refMaxMs: Date.now(),
     source: "ALL",
     region: "ALL",
     channel: "ALL",
@@ -76,10 +76,16 @@
     watchlistOnly: false,
     spikeRegion: "ALL",
     spikeDir: "ALL",
-    watchlist: loadWatchlist(),
+    watchlist: Array.isArray(loadStorage(WATCHLIST_KEY, null))
+      ? loadStorage(WATCHLIST_KEY, []).filter(Boolean).slice(0, 12)
+      : ["Amazon", "lithium", "cadmium"],
+    viewMode: loadStorage(VIEW_KEY, "table") === "cards" ? "cards" : "table",
+    sortField: "score",
+    sortDir: "desc",
     query: "",
     visibleLimit: 150,
     filtered: [],
+    selectedIndex: -1,
     selected: null,
   };
 
@@ -87,6 +93,14 @@
     metaUpdated: document.getElementById("meta-updated"),
     metaCount: document.getElementById("meta-count"),
     visibleCount: document.getElementById("visible-count"),
+    kpiFiltered: document.getElementById("kpi-filtered"),
+    kpiTotalSub: document.getElementById("kpi-total-sub"),
+    kpiWeekly: document.getElementById("kpi-weekly"),
+    kpiJurisdictions: document.getElementById("kpi-jurisdictions"),
+    kpiPhotos: document.getElementById("kpi-photos"),
+    kpiGtin: document.getElementById("kpi-gtin"),
+    kpiVelocityDelta: document.getElementById("kpi-velocity-delta"),
+    velocitySparkline: document.getElementById("velocity-sparkline"),
     searchInput: document.getElementById("search-input"),
     addWatchlistBtn: document.getElementById("add-watchlist-btn"),
     watchlistPills: document.getElementById("watchlist-pills"),
@@ -99,6 +113,8 @@
     channelBars: document.getElementById("channel-bars"),
     clusterBars: document.getElementById("cluster-bars"),
     earlyLagList: document.getElementById("early-lag-list"),
+    viewTableBtn: document.getElementById("view-table-btn"),
+    viewCardsBtn: document.getElementById("view-cards-btn"),
     regionFilter: document.getElementById("region-filter"),
     channelFilter: document.getElementById("channel-filter"),
     manufacturerFilter: document.getElementById("manufacturer-filter"),
@@ -108,12 +124,17 @@
     photoOnlyFilter: document.getElementById("photo-only-filter"),
     barcodeOnlyFilter: document.getElementById("barcode-only-filter"),
     watchlistOnlyFilter: document.getElementById("watchlist-only-filter"),
+    shareViewBtn: document.getElementById("share-view-btn"),
+    tableFrame: document.getElementById("table-frame"),
     feedTbody: document.getElementById("feed-tbody"),
+    cardsGrid: document.getElementById("cards-grid"),
     emptyState: document.getElementById("empty-state"),
     loadMoreWrap: document.getElementById("load-more-wrap"),
     loadMoreBtn: document.getElementById("load-more-btn"),
     exportCsvBtn: document.getElementById("export-csv-btn"),
     drawerBackdrop: document.getElementById("drawer-backdrop"),
+    drawerPrev: document.getElementById("drawer-prev"),
+    drawerNext: document.getElementById("drawer-next"),
     drawerClose: document.getElementById("drawer-close"),
     drawerSource: document.getElementById("drawer-source"),
     drawerTitle: document.getElementById("drawer-title"),
@@ -143,14 +164,99 @@
     return "score-mid";
   }
 
-  function itemHaystack(a) {
-    return `${a.title} ${a.manufacturer} ${a.ban_reason} ${a.category} ${a.hazard_type} ${a.origin_country} ${a.jurisdiction} ${a.sold_at || ""} ${a.batch_or_model || ""} ${(a.barcodes || []).join(" ")} ${(a.channels || []).join(" ")} ${a.action_taken} ${(a.triggers || []).join(" ")} ${a.record_id}`.toLowerCase();
+  function parseDateMs(raw) {
+    const s = String(raw || "").trim().slice(0, 10);
+    let y, m, d;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+      [y, m, d] = s.split("-").map(Number);
+    } else if (/^\d{2}[-./]\d{2}[-./]\d{4}$/.test(s)) {
+      [d, m, y] = s.split(/[-./]/).map(Number);
+    } else {
+      return null;
+    }
+    const ms = Date.UTC(y, m - 1, d);
+    return Number.isNaN(ms) ? null : ms;
+  }
+
+  function prepareAlerts(rawAlerts) {
+    let maxMs = 0;
+    const prepared = rawAlerts.map((a) => {
+      const ms = parseDateMs(a.published_date);
+      if (ms && ms > maxMs) maxMs = ms;
+      a._ms = ms || 0;
+      a._hay = `${a.title} ${a.manufacturer} ${a.ban_reason} ${a.category} ${a.hazard_type} ${a.origin_country} ${a.jurisdiction} ${a.region || ""} ${a.sold_at || ""} ${a.batch_or_model || ""} ${(a.barcodes || []).join(" ")} ${(a.channels || []).join(" ")} ${a.action_taken} ${(a.triggers || []).join(" ")} ${a.record_id}`.toLowerCase();
+      return a;
+    });
+    state.refMaxMs = maxMs || Date.now();
+    return prepared;
   }
 
   function matchesWatchlist(a) {
     if (!state.watchlist.length) return false;
-    const hay = itemHaystack(a);
-    return state.watchlist.some((kw) => hay.includes(kw.toLowerCase()));
+    return state.watchlist.some((kw) => a._hay.includes(kw.toLowerCase()));
+  }
+
+  function alertMatchesRegion(a, regionKey) {
+    if (!regionKey || regionKey === "ALL") return true;
+    return a.region === regionKey || a.jurisdiction === regionKey;
+  }
+
+  function syncUrlState() {
+    try {
+      const params = new URLSearchParams();
+      if (state.query.trim()) params.set("q", state.query.trim());
+      if (state.source !== "ALL") params.set("source", state.source);
+      if (state.region !== "ALL") params.set("region", state.region);
+      if (state.channel !== "ALL") params.set("channel", state.channel);
+      if (state.manufacturer !== "ALL") params.set("mfr", state.manufacturer);
+      if (state.origin !== "ALL") params.set("origin", state.origin);
+      if (state.trigger !== "ALL") params.set("trigger", state.trigger);
+      if (state.minScore > 0) params.set("minScore", String(state.minScore));
+      if (state.photosOnly) params.set("photos", "1");
+      if (state.barcodesOnly) params.set("gtin", "1");
+      if (state.watchlistOnly) params.set("wl", "1");
+      if (state.viewMode !== "table") params.set("view", state.viewMode);
+      const qs = params.toString();
+      const target = qs ? `${location.pathname}?${qs}` : location.pathname;
+      history.replaceState(null, "", target);
+    } catch (_) {}
+  }
+
+  function hydrateStateFromUrl() {
+    try {
+      const params = new URLSearchParams(location.search);
+      if (params.has("q")) {
+        state.query = params.get("q") || "";
+        el.searchInput.value = state.query;
+      }
+      if (params.has("source")) state.source = params.get("source") || "ALL";
+      if (params.has("region")) state.region = params.get("region") || "ALL";
+      if (params.has("channel")) state.channel = params.get("channel") || "ALL";
+      if (params.has("mfr")) state.manufacturer = params.get("mfr") || "ALL";
+      if (params.has("origin")) state.origin = params.get("origin") || "ALL";
+      if (params.has("trigger")) state.trigger = params.get("trigger") || "ALL";
+      if (params.has("minScore")) state.minScore = Number(params.get("minScore") || 0);
+      if (params.get("photos") === "1") state.photosOnly = true;
+      if (params.get("gtin") === "1") state.barcodesOnly = true;
+      if (params.get("wl") === "1") state.watchlistOnly = true;
+      if (params.get("view") === "cards" || params.get("view") === "table") {
+        state.viewMode = params.get("view");
+      }
+    } catch (_) {}
+  }
+
+  function syncFilterControlsFromState() {
+    if ([...el.regionFilter.options].some((o) => o.value === state.region)) el.regionFilter.value = state.region;
+    if ([...el.channelFilter.options].some((o) => o.value === state.channel)) el.channelFilter.value = state.channel;
+    if ([...el.manufacturerFilter.options].some((o) => o.value === state.manufacturer)) el.manufacturerFilter.value = state.manufacturer;
+    if ([...el.originFilter.options].some((o) => o.value === state.origin)) el.originFilter.value = state.origin;
+    if ([...el.triggerFilter.options].some((o) => o.value === state.trigger)) el.triggerFilter.value = state.trigger;
+    el.scoreFilter.value = String(state.minScore);
+    el.photoOnlyFilter.checked = state.photosOnly;
+    el.barcodeOnlyFilter.checked = state.barcodesOnly;
+    el.watchlistOnlyFilter.checked = state.watchlistOnly;
+    el.viewTableBtn.classList.toggle("active", state.viewMode === "table");
+    el.viewCardsBtn.classList.toggle("active", state.viewMode === "cards");
   }
 
   function renderWatchlist() {
@@ -171,31 +277,24 @@
       .join("");
   }
 
-  function parseDateMs(raw) {
-    const s = String(raw || "").trim().slice(0, 10);
-    let y, m, d;
-    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
-      [y, m, d] = s.split("-").map(Number);
-    } else if (/^\d{2}[-/]\d{2}[-/]\d{4}$/.test(s)) {
-      [d, m, y] = s.split(/[-/]/).map(Number);
-    } else {
-      return null;
-    }
-    const ms = Date.UTC(y, m - 1, d);
-    return Number.isNaN(ms) ? null : ms;
-  }
-
-  function alertMatchesRegion(a, regionKey) {
-    if (!regionKey || regionKey === "ALL") return true;
-    return a.region === regionKey || a.jurisdiction === regionKey;
-  }
-
   function hydrateFilters() {
     const regionCounts = new Map();
     const jurisCounts = new Map();
+    const chCounts = new Map();
+    const mfrCounts = new Map();
+    const originsSet = new Set();
+    const triggersSet = new Set();
+
     state.alerts.forEach((a) => {
       if (a.region) regionCounts.set(a.region, (regionCounts.get(a.region) || 0) + 1);
       if (a.jurisdiction) jurisCounts.set(a.jurisdiction, (jurisCounts.get(a.jurisdiction) || 0) + 1);
+      (a.channels || []).forEach((ch) => chCounts.set(ch, (chCounts.get(ch) || 0) + 1));
+      const m = (a.manufacturer || "").trim();
+      if (m && m !== "Not specified" && m !== "Unbranded / Not specified") {
+        mfrCounts.set(m, (mfrCounts.get(m) || 0) + 1);
+      }
+      if (a.origin_country && a.origin_country !== "unknown") originsSet.add(a.origin_country);
+      (a.triggers || []).forEach((t) => triggersSet.add(t));
     });
 
     const populateRegionSelect = (selectEl) => {
@@ -228,10 +327,6 @@
     populateRegionSelect(el.regionFilter);
     populateRegionSelect(el.spikeRegionFilter);
 
-    const chCounts = new Map();
-    state.alerts.forEach((a) => {
-      (a.channels || []).forEach((ch) => chCounts.set(ch, (chCounts.get(ch) || 0) + 1));
-    });
     [...chCounts.entries()]
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .forEach(([ch, count]) => {
@@ -241,13 +336,6 @@
         el.channelFilter.appendChild(opt);
       });
 
-    const mfrCounts = new Map();
-    state.alerts.forEach((a) => {
-      const m = (a.manufacturer || "").trim();
-      if (m && m !== "Not specified" && m !== "Unbranded / Not specified") {
-        mfrCounts.set(m, (mfrCounts.get(m) || 0) + 1);
-      }
-    });
     [...mfrCounts.entries()]
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .forEach(([mfr, count]) => {
@@ -257,16 +345,14 @@
         el.manufacturerFilter.appendChild(opt);
       });
 
-    const origins = [...new Set(state.alerts.map((a) => a.origin_country).filter((x) => x && x !== "unknown"))].sort();
-    origins.forEach((origin) => {
+    [...originsSet].sort().forEach((origin) => {
       const opt = document.createElement("option");
       opt.value = origin;
       opt.textContent = origin;
       el.originFilter.appendChild(opt);
     });
 
-    const triggers = [...new Set(state.alerts.flatMap((a) => a.triggers || []))].sort();
-    triggers.forEach((trig) => {
+    [...triggersSet].sort().forEach((trig) => {
       const opt = document.createElement("option");
       opt.value = trig;
       opt.textContent = trig;
@@ -294,21 +380,85 @@
       .join("");
   }
 
-  function renderSpikeRadar() {
-    const allMs = state.alerts.map((a) => parseDateMs(a.published_date)).filter((x) => x !== null);
-    const refMs = allMs.length ? Math.max(...allMs) : Date.now();
+  function renderKpiAndVelocity() {
+    const rows = state.filtered;
+    const total = state.alerts.length;
+    el.kpiFiltered.textContent = rows.length.toLocaleString();
+    el.kpiTotalSub.textContent = `of ${total.toLocaleString()} records`;
+
+    const jurs = new Set();
+    let photoCnt = 0;
+    let gtinCnt = 0;
+    const weekBuckets = [0, 0, 0, 0, 0, 0, 0, 0]; // index 7 = current 7d, 0 = 8 wks ago
     const dayMs = 86400000;
 
+    rows.forEach((a) => {
+      if (a.jurisdiction) jurs.add(a.jurisdiction);
+      if (a.image_urls && a.image_urls.length) photoCnt += 1;
+      if (a.barcodes && a.barcodes.length) gtinCnt += 1;
+      if (a._ms) {
+        const ageDays = (state.refMaxMs - a._ms) / dayMs;
+        if (ageDays >= 0 && ageDays < 56) {
+          const wkFromNow = Math.floor(ageDays / 7); // 0..7
+          weekBuckets[7 - wkFromNow] += 1;
+        }
+      }
+    });
+
+    const curWeek = weekBuckets[7];
+    const priorAvg = weekBuckets.slice(0, 7).reduce((s, n) => s + n, 0) / 7;
+    const pctDelta = priorAvg > 0.5 ? Math.round(((curWeek - priorAvg) / priorAvg) * 100) : 0;
+
+    el.kpiWeekly.textContent = curWeek.toLocaleString();
+    el.kpiJurisdictions.textContent = jurs.size.toLocaleString();
+    const pctPhotos = rows.length ? Math.round((photoCnt / rows.length) * 100) : 0;
+    el.kpiPhotos.textContent = `${photoCnt.toLocaleString()} (${pctPhotos}%)`;
+    el.kpiGtin.textContent = gtinCnt.toLocaleString();
+    el.kpiVelocityDelta.textContent = priorAvg > 0.5 ? `${pctDelta >= 0 ? "+" : ""}${pctDelta}% vs 7-wk avg` : "7d window";
+    el.kpiVelocityDelta.style.color = pctDelta > 5 ? "var(--rose)" : pctDelta < -5 ? "var(--emerald)" : "var(--cyan)";
+
+    // Render pure SVG weekly trend bar + polyline (0 external dependencies)
+    const w = 220;
+    const h = 46;
+    const maxVal = Math.max(1, ...weekBuckets);
+    const barW = 16;
+    const gap = (w - weekBuckets.length * barW) / (weekBuckets.length - 1);
+
+    const barsSvg = weekBuckets
+      .map((v, i) => {
+        const bh = Math.max(3, Math.round((v / maxVal) * (h - 10)));
+        const x = i * (barW + gap);
+        const y = h - bh;
+        const fill = i === 7 ? "#38bdf8" : "rgba(99, 102, 241, 0.45)";
+        return `<rect x="${x.toFixed(1)}" y="${y}" width="${barW}" height="${bh}" rx="3" fill="${fill}"><title>Wk -${7 - i}: ${v} alerts</title></rect>`;
+      })
+      .join("");
+
+    const points = weekBuckets
+      .map((v, i) => {
+        const x = i * (barW + gap) + barW / 2;
+        const y = h - Math.max(4, Math.round((v / maxVal) * (h - 10)));
+        return `${x.toFixed(1)},${y}`;
+      })
+      .join(" ");
+
+    el.velocitySparkline.innerHTML = `
+      <svg class="sparkline-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+        ${barsSvg}
+        <polyline fill="none" stroke="#5cc0b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="${points}" />
+      </svg>`;
+  }
+
+  function renderSpikeRadar() {
+    const dayMs = 86400000;
     const recentMap = new Map();
     const baseMap = new Map();
     let totalRecent = 0;
     let totalBase = 0;
 
     state.alerts.forEach((a) => {
-      if (!alertMatchesRegion(a, state.spikeRegion)) return;
-      const ms = parseDateMs(a.published_date);
-      if (ms === null) return;
-      const age = (refMs - ms) / dayMs;
+      if (!alertMatchesRegion(a, state.spikeRegion) || !a._ms) return;
+      const age = (state.refMaxMs - a._ms) / dayMs;
       if (age >= 0 && age < 7) {
         totalRecent += 1;
         (a.triggers || []).forEach((t) => recentMap.set(t, (recentMap.get(t) || 0) + 1));
@@ -430,6 +580,26 @@
       .join("");
   }
 
+  function sortFiltered() {
+    const mult = state.sortDir === "asc" ? 1 : -1;
+    const field = state.sortField;
+    state.filtered.sort((a, b) => {
+      if (field === "score") {
+        return ((a.severity_score - b.severity_score) * mult) || (b._ms - a._ms);
+      }
+      if (field === "date") {
+        return ((a._ms - b._ms) * mult) || (b.severity_score - a.severity_score);
+      }
+      if (field === "manufacturer") {
+        return String(a.manufacturer || "").localeCompare(String(b.manufacturer || "")) * mult;
+      }
+      if (field === "origin") {
+        return String(a.origin_country || "").localeCompare(String(b.origin_country || "")) * mult;
+      }
+      return 0;
+    });
+  }
+
   function applyFilters() {
     state.visibleLimit = 150;
     const q = state.query.trim().toLowerCase();
@@ -444,21 +614,31 @@
       if (state.photosOnly && !(a.image_urls && a.image_urls.length > 0)) return false;
       if (state.barcodesOnly && !(a.barcodes && a.barcodes.length > 0)) return false;
       if (state.watchlistOnly && !matchesWatchlist(a)) return false;
-      if (q && !itemHaystack(a).includes(q)) return false;
+      if (q && !a._hay.includes(q)) return false;
       return true;
     });
-    renderTable();
+    sortFiltered();
+    syncUrlState();
+    renderKpiAndVelocity();
+    renderLedger();
   }
 
-  function renderTable() {
+  function renderLedger() {
     const shown = Math.min(state.visibleLimit, state.filtered.length);
     el.visibleCount.textContent = `Showing ${shown} of ${state.filtered.length} (${state.alerts.length} total)`;
+
+    const isCards = state.viewMode === "cards";
+    el.tableFrame.classList.toggle("hidden", isCards || !state.filtered.length);
+    el.cardsGrid.classList.toggle("hidden", !isCards || !state.filtered.length);
+
     if (!state.filtered.length) {
       el.feedTbody.innerHTML = "";
+      el.cardsGrid.innerHTML = "";
       el.emptyState.classList.remove("hidden");
       el.loadMoreWrap.classList.add("hidden");
       return;
     }
+
     el.emptyState.classList.add("hidden");
     if (state.filtered.length > state.visibleLimit) {
       el.loadMoreWrap.classList.remove("hidden");
@@ -467,55 +647,83 @@
       el.loadMoreWrap.classList.add("hidden");
     }
 
-    const rows = state.filtered.slice(0, state.visibleLimit).map((item, idx) => {
-      const firstPhoto = (item.image_urls || [])[0];
-      const photoHtml = firstPhoto
-        ? `<div class="thumb-box"><img class="thumb-img" src="${esc(firstPhoto)}" alt="${esc(item.title)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentElement.innerHTML='<span class=thumb-empty>N/A</span>'" /></div>`
-        : `<div class="thumb-box"><span class="thumb-empty">NO IMG</span></div>`;
-
-      const triggersHtml = (item.triggers || [])
-        .slice(0, 4)
-        .map((t) => `<span class="trig-tag">${esc(t)}</span>`)
+    const slice = state.filtered.slice(0, state.visibleLimit);
+    if (!isCards) {
+      el.feedTbody.innerHTML = slice
+        .map((item, idx) => {
+          const firstPhoto = (item.image_urls || [])[0];
+          const photoHtml = firstPhoto
+            ? `<div class="thumb-box"><img class="thumb-img" src="${esc(firstPhoto)}" alt="${esc(item.title)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentElement.innerHTML='<span class=thumb-empty>N/A</span>'" /></div>`
+            : `<div class="thumb-box"><span class="thumb-empty">NO IMG</span></div>`;
+          const triggersHtml = (item.triggers || []).slice(0, 4).map((t) => `<span class="trig-tag">${esc(t)}</span>`).join("");
+          const codeHtml = (item.barcodes || []).slice(0, 2).map((c) => `<span class="gtin-badge">${c.startsWith("B0") ? "ASIN" : "GTIN"} ${esc(c)}</span>`).join("");
+          const chanHtml = (item.channels || []).slice(0, 2).map((ch) => `<span class="channel-badge">${esc(ch)}</span>`).join("");
+          const reasonShort = (item.ban_reason || item.hazard_type || "").slice(0, 145);
+          const reasonSuffix = (item.ban_reason || "").length > 145 ? "…" : "";
+          return `
+            <tr data-idx="${idx}">
+              <td>${photoHtml}</td>
+              <td><span class="score-badge ${scoreClass(item.severity_score)}">${item.severity_score}</span></td>
+              <td>
+                <span class="source-tag">${esc(item.source)}</span>
+                <div class="record-sub">${esc(item.jurisdiction)}</div>
+                <div class="date-cell">${esc(item.published_date)}</div>
+              </td>
+              <td><span class="mfr-badge">${esc(item.manufacturer || "Not specified")}</span></td>
+              <td>${esc(item.origin_country)}</td>
+              <td>
+                <div class="record-title">${esc(item.title)}</div>
+                <div class="record-sub">${esc(item.category)} · ${esc(item.record_id)}</div>
+                <div>${codeHtml}${chanHtml}</div>
+              </td>
+              <td><div class="reason-cell">${esc(reasonShort)}${reasonSuffix}</div></td>
+              <td><div class="trigger-row">${triggersHtml || '<span class="record-sub">—</span>'}</div></td>
+            </tr>`;
+        })
         .join("");
-
-      const codeHtml = (item.barcodes || [])
-        .slice(0, 2)
-        .map((c) => `<span class="gtin-badge">${c.startsWith("B0") ? "ASIN" : "GTIN"} ${esc(c)}</span>`)
+    } else {
+      el.cardsGrid.innerHTML = slice
+        .map((item, idx) => {
+          const firstPhoto = (item.image_urls || [])[0];
+          const mediaHtml = firstPhoto
+            ? `<img src="${esc(firstPhoto)}" alt="${esc(item.title)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" />`
+            : `<span class="thumb-empty">NO PRODUCT PHOTO</span>`;
+          const reasonShort = (item.ban_reason || item.hazard_type || "").slice(0, 150);
+          const triggersHtml = (item.triggers || []).slice(0, 3).map((t) => `<span class="trig-tag">${esc(t)}</span>`).join("");
+          return `
+            <article class="recall-card" data-idx="${idx}">
+              <div class="recall-card-media">
+                ${mediaHtml}
+                <div class="recall-card-badges">
+                  <span class="jur-pill">${esc(item.jurisdiction)}</span>
+                  <span class="score-badge ${scoreClass(item.severity_score)}">${item.severity_score}</span>
+                </div>
+              </div>
+              <div class="recall-card-body">
+                <div class="recall-card-meta">
+                  <span>${esc(item.source)}</span>
+                  <span>${esc(item.published_date)}</span>
+                </div>
+                <div class="recall-card-title">${esc(item.title)}</div>
+                <div><span class="mfr-badge">${esc(item.manufacturer || "Not specified")}</span></div>
+                <div class="recall-card-reason">${esc(reasonShort)}</div>
+                <div class="trigger-row">${triggersHtml}</div>
+              </div>
+            </article>`;
+        })
         .join("");
-      const chanHtml = (item.channels || [])
-        .slice(0, 2)
-        .map((ch) => `<span class="channel-badge">${esc(ch)}</span>`)
-        .join("");
-
-      const reasonShort = (item.ban_reason || item.hazard_type || "").slice(0, 145);
-      const reasonSuffix = (item.ban_reason || "").length > 145 ? "…" : "";
-
-      return `
-        <tr data-idx="${idx}">
-          <td>${photoHtml}</td>
-          <td><span class="score-badge ${scoreClass(item.severity_score)}">${item.severity_score}</span></td>
-          <td>
-            <span class="source-tag">${esc(item.source)}</span>
-            <div class="record-sub">${esc(item.jurisdiction)}</div>
-            <div class="date-cell">${esc(item.published_date)}</div>
-          </td>
-          <td><span class="mfr-badge">${esc(item.manufacturer || "Not specified")}</span></td>
-          <td>${esc(item.origin_country)}</td>
-          <td>
-            <div class="record-title">${esc(item.title)}</div>
-            <div class="record-sub">${esc(item.category)} · ${esc(item.record_id)}</div>
-            <div>${codeHtml}${chanHtml}</div>
-          </td>
-          <td><div class="reason-cell">${esc(reasonShort)}${reasonSuffix}</div></td>
-          <td><div class="trigger-row">${triggersHtml || '<span class="record-sub">—</span>'}</div></td>
-        </tr>`;
-    });
-    el.feedTbody.innerHTML = rows.join("");
+    }
   }
 
-  function openDrawer(item) {
+  function openDrawerByIndex(idx) {
+    if (idx < 0 || idx >= state.filtered.length) return;
+    state.selectedIndex = idx;
+    const item = state.filtered[idx];
     state.selected = item;
-    el.drawerSource.textContent = `${item.source} · ${item.record_id}`;
+
+    el.drawerPrev.disabled = idx <= 0;
+    el.drawerNext.disabled = idx >= state.filtered.length - 1;
+    el.drawerSource.textContent = `${item.source} · ${item.record_id} (${idx + 1}/${state.filtered.length})`;
     el.drawerTitle.textContent = item.title;
 
     const imgs = item.image_urls || [];
@@ -538,6 +746,7 @@
       <div><strong>Manufacturer:</strong> ${esc(item.manufacturer || "Not specified")}</div>
       <div><strong>Origin:</strong> ${esc(item.origin_country)}</div>
       <div><strong>Jurisdiction:</strong> ${esc(item.jurisdiction)}</div>
+      <div><strong>Region:</strong> ${esc(item.region || "Global")}</div>
       <div><strong>Category:</strong> ${esc(item.category)}</div>
     `;
     el.drawerReason.textContent = item.ban_reason || item.hazard_type || "No detailed reason provided.";
@@ -562,33 +771,19 @@
   function closeDrawer() {
     el.drawerBackdrop.classList.add("hidden");
     el.drawerBackdrop.setAttribute("aria-hidden", "true");
+    state.selectedIndex = -1;
   }
 
   function exportFilteredCsv() {
     const sample = state.filtered.slice(0, 25);
     const cols = [
-      "severity_score",
-      "source",
-      "record_id",
-      "published_date",
-      "jurisdiction",
-      "manufacturer",
-      "origin_country",
-      "category",
-      "barcodes",
-      "batch_or_model",
-      "channels",
-      "ban_reason",
-      "remedy_contact",
-      "title",
-      "image_urls",
-      "url",
+      "severity_score", "source", "record_id", "published_date", "region", "jurisdiction",
+      "manufacturer", "origin_country", "category", "barcodes", "batch_or_model",
+      "channels", "ban_reason", "remedy_contact", "title", "image_urls", "url",
     ];
     const escapeCsv = (v) => `"${String(Array.isArray(v) ? v.join(" | ") : v ?? "").replace(/"/g, '""')}"`;
     const lines = [cols.join(",")];
-    sample.forEach((row) => {
-      lines.push(cols.map((c) => escapeCsv(row[c])).join(","));
-    });
+    sample.forEach((row) => lines.push(cols.map((c) => escapeCsv(row[c])).join(",")));
     const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -601,9 +796,11 @@
   }
 
   function bindEvents() {
+    let searchTimer = null;
     el.searchInput.addEventListener("input", (e) => {
       state.query = e.target.value;
-      applyFilters();
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(applyFilters, 80);
     });
 
     el.addWatchlistBtn.addEventListener("click", () => {
@@ -611,7 +808,7 @@
       if (!kw) return;
       if (!state.watchlist.some((w) => w.toLowerCase() === kw.toLowerCase())) {
         state.watchlist = [kw, ...state.watchlist].slice(0, 12);
-        saveWatchlist(state.watchlist);
+        saveStorage(WATCHLIST_KEY, state.watchlist);
         renderWatchlist();
         applyFilters();
       }
@@ -620,9 +817,8 @@
     el.watchlistPills.addEventListener("click", (e) => {
       const delBtn = e.target.closest("button[data-del-idx]");
       if (delBtn) {
-        const idx = Number(delBtn.dataset.delIdx);
-        state.watchlist.splice(idx, 1);
-        saveWatchlist(state.watchlist);
+        state.watchlist.splice(Number(delBtn.dataset.delIdx), 1);
+        saveStorage(WATCHLIST_KEY, state.watchlist);
         renderWatchlist();
         applyFilters();
         return;
@@ -648,15 +844,7 @@
       state.barcodesOnly = false;
       state.watchlistOnly = false;
       el.searchInput.value = "";
-      el.regionFilter.value = "ALL";
-      el.channelFilter.value = "ALL";
-      el.manufacturerFilter.value = "ALL";
-      el.originFilter.value = "ALL";
-      el.triggerFilter.value = "ALL";
-      el.scoreFilter.value = "0";
-      el.photoOnlyFilter.checked = false;
-      el.barcodeOnlyFilter.checked = false;
-      el.watchlistOnlyFilter.checked = false;
+      syncFilterControlsFromState();
       renderAnalytics();
       applyFilters();
     });
@@ -700,33 +888,45 @@
       applyFilters();
     });
 
+    el.viewTableBtn.addEventListener("click", () => {
+      state.viewMode = "table";
+      saveStorage(VIEW_KEY, "table");
+      syncFilterControlsFromState();
+      syncUrlState();
+      renderLedger();
+    });
+
+    el.viewCardsBtn.addEventListener("click", () => {
+      state.viewMode = "cards";
+      saveStorage(VIEW_KEY, "cards");
+      syncFilterControlsFromState();
+      syncUrlState();
+      renderLedger();
+    });
+
+    document.querySelectorAll("th.sortable").forEach((th) => {
+      th.addEventListener("click", () => {
+        const f = th.dataset.sort;
+        if (state.sortField === f) {
+          state.sortDir = state.sortDir === "desc" ? "asc" : "desc";
+        } else {
+          state.sortField = f;
+          state.sortDir = "desc";
+        }
+        document.querySelectorAll("th.sortable").forEach((elTh) => {
+          const active = elTh.dataset.sort === state.sortField;
+          elTh.classList.toggle("sort-active", active);
+          elTh.querySelector(".sort-ind").textContent = active ? (state.sortDir === "asc" ? "↑" : "↓") : "";
+        });
+        sortFiltered();
+        renderLedger();
+      });
+    });
+
     el.regionFilter.addEventListener("change", (e) => {
       state.region = e.target.value;
       applyFilters();
     });
-
-    el.channelBars.addEventListener("click", (e) => {
-      const row = e.target.closest(".bar-row");
-      if (!row) return;
-      const ch = row.dataset.channel || "ALL";
-      if ([...el.channelFilter.options].some((o) => o.value === ch)) {
-        state.channel = ch;
-        el.channelFilter.value = ch;
-        applyFilters();
-      }
-    });
-
-    el.clusterBars.addEventListener("click", (e) => {
-      const row = e.target.closest(".bar-row");
-      if (!row) return;
-      const origin = row.dataset.origin || "ALL";
-      if ([...el.originFilter.options].some((o) => o.value === origin)) {
-        state.origin = origin;
-        el.originFilter.value = origin;
-        applyFilters();
-      }
-    });
-
     el.channelFilter.addEventListener("change", (e) => {
       state.channel = e.target.value;
       applyFilters();
@@ -760,18 +960,54 @@
       applyFilters();
     });
 
+    el.shareViewBtn.addEventListener("click", () => {
+      navigator.clipboard?.writeText(location.href);
+      el.shareViewBtn.textContent = "URL Copied ✓";
+      setTimeout(() => {
+        el.shareViewBtn.textContent = "Share URL 🔗";
+      }, 1500);
+    });
+
+    el.channelBars.addEventListener("click", (e) => {
+      const row = e.target.closest(".bar-row");
+      if (!row) return;
+      const ch = row.dataset.channel || "ALL";
+      if ([...el.channelFilter.options].some((o) => o.value === ch)) {
+        state.channel = ch;
+        el.channelFilter.value = ch;
+        applyFilters();
+      }
+    });
+
+    el.clusterBars.addEventListener("click", (e) => {
+      const row = e.target.closest(".bar-row");
+      if (!row) return;
+      const origin = row.dataset.origin || "ALL";
+      if ([...el.originFilter.options].some((o) => o.value === origin)) {
+        state.origin = origin;
+        el.originFilter.value = origin;
+        applyFilters();
+      }
+    });
+
     el.feedTbody.addEventListener("click", (e) => {
-      const tr = e.target.closest("tr");
-      if (!tr) return;
-      const item = state.filtered[Number(tr.dataset.idx)];
-      if (item) openDrawer(item);
+      const tr = e.target.closest("tr[data-idx]");
+      if (tr) openDrawerByIndex(Number(tr.dataset.idx));
+    });
+
+    el.cardsGrid.addEventListener("click", (e) => {
+      const card = e.target.closest(".recall-card[data-idx]");
+      if (card) openDrawerByIndex(Number(card.dataset.idx));
     });
 
     el.exportCsvBtn.addEventListener("click", exportFilteredCsv);
     el.loadMoreBtn.addEventListener("click", () => {
       state.visibleLimit += 150;
-      renderTable();
+      renderLedger();
     });
+
+    el.drawerPrev.addEventListener("click", () => openDrawerByIndex(state.selectedIndex - 1));
+    el.drawerNext.addEventListener("click", () => openDrawerByIndex(state.selectedIndex + 1));
     el.drawerClose.addEventListener("click", closeDrawer);
     el.drawerBackdrop.addEventListener("click", (e) => {
       if (e.target === el.drawerBackdrop) closeDrawer();
@@ -784,21 +1020,53 @@
         el.drawerCopy.textContent = "Copy JSON Record";
       }, 1400);
     });
+
+    document.addEventListener("keydown", (e) => {
+      const inDrawer = !el.drawerBackdrop.classList.contains("hidden");
+      if (e.key === "Escape") {
+        if (inDrawer) closeDrawer();
+        else if (document.activeElement === el.searchInput) el.searchInput.blur();
+      } else if (e.key === "/" && !inDrawer && document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "SELECT") {
+        e.preventDefault();
+        el.searchInput.focus();
+      } else if (inDrawer && e.key === "ArrowLeft") {
+        openDrawerByIndex(state.selectedIndex - 1);
+      } else if (inDrawer && e.key === "ArrowRight") {
+        openDrawerByIndex(state.selectedIndex + 1);
+      }
+    });
+  }
+
+  function loadFallbackFeedJs() {
+    return new Promise((resolve) => {
+      if (window.__BANWATCH_DATA__) {
+        resolve(window.__BANWATCH_DATA__);
+        return;
+      }
+      const script = document.createElement("script");
+      script.src = "data/feed.js";
+      script.onload = () => resolve(window.__BANWATCH_DATA__ || { generated_at: "unavailable", analytics: {}, alerts: [] });
+      script.onerror = () => resolve({ generated_at: "unavailable", analytics: {}, alerts: [] });
+      document.body.appendChild(script);
+    });
+  }
+
+  async function loadFeedData() {
+    if (window.__BANWATCH_DATA__) return window.__BANWATCH_DATA__;
+    if (location.protocol !== "file:") {
+      try {
+        const res = await fetch("data/feed.json");
+        if (res.ok) return await res.json();
+      } catch (err) {
+        console.warn("Async feed.json fetch fell back to feed.js:", err);
+      }
+    }
+    return await loadFallbackFeedJs();
   }
 
   async function init() {
-    let data = window.__BANWATCH_DATA__ || null;
-    if (!data) {
-      try {
-        const res = await fetch("data/feed.json");
-        data = await res.json();
-      } catch (err) {
-        console.error("Failed to load BANWATCH feed:", err);
-        data = { generated_at: "unavailable", analytics: {}, alerts: [] };
-      }
-    }
-
-    state.alerts = data.alerts || [];
+    const data = await loadFeedData();
+    state.alerts = prepareAlerts(data.alerts || []);
     state.analytics = data.analytics || {};
     state.generatedAt = data.generated_at || "live";
 
@@ -811,6 +1079,8 @@
       : `${state.alerts.length} RECORDS`;
 
     hydrateFilters();
+    hydrateStateFromUrl();
+    syncFilterControlsFromState();
     renderWatchlist();
     renderEarlyLag();
     renderAnalytics();

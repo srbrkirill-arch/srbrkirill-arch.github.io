@@ -140,6 +140,7 @@
     subQuietEnd: "07:00",
     subMinScore: 70,
     subKeyword: "",
+    subPreviewRule: null,
     bulkMatches: [],
     posterAlert: null,
     pendingRecordId: "",
@@ -202,6 +203,7 @@
     savedOnlyFilter: document.getElementById("saved-only-filter"),
     shareViewBtn: document.getElementById("share-view-btn"),
     feedSection: document.getElementById("feed-section"),
+    activeFiltersBar: document.getElementById("active-filters-bar"),
     tableFrame: document.getElementById("table-frame"),
     feedTbody: document.getElementById("feed-tbody"),
     cardsGrid: document.getElementById("cards-grid"),
@@ -303,9 +305,19 @@
   function safeUrl(raw) {
     const s = String(raw || "").trim();
     if (!s) return "";
-    if (/^https?:\/\//i.test(s)) return s;
-    if (/^www\.[a-z0-9.-]+\.[a-z]{2,}/i.test(s)) return `https://${s}`;
-    return "";
+    let resolved = "";
+    if (/^https?:\/\//i.test(s)) resolved = s;
+    else if (/^www\.[a-z0-9.-]+\.[a-z]{2,}/i.test(s)) resolved = `https://${s}`;
+    if (!resolved) return "";
+    resolved = resolved.replace(/ /g, "%20");
+    if (/^https?:\/\/policiesapplications\.oecd\.org(?:\/|$)/i.test(resolved)) return "";
+    return resolved;
+  }
+
+  function matchesTokenizedQuery(haystack, rawQuery) {
+    const tokens = String(rawQuery || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!tokens.length) return true;
+    return tokens.every((t) => haystack.includes(t));
   }
 
   async function copyToClipboard(text) {
@@ -498,7 +510,7 @@
     const val = String(item?.value || "").trim().toLowerCase();
     if (!val) return false;
     if (item.type === "brand") {
-      return String(a.manufacturer || "").toLowerCase().includes(val) || a._hay.includes(val);
+      return matchesTokenizedQuery(String(a.manufacturer || "").toLowerCase(), val) || matchesTokenizedQuery(a._hay, val);
     }
     if (item.type === "vin") {
       const { clean, make } = resolveVinQuery(val);
@@ -508,7 +520,7 @@
       }
       return clean.length >= 6 && a._hay.includes(clean.toLowerCase());
     }
-    return a._hay.includes(val);
+    return matchesTokenizedQuery(a._hay, val);
   }
 
   function matchesWatchlist(a) {
@@ -1033,6 +1045,55 @@
     });
   }
 
+  function matchesSubRule(a, rule) {
+    if (!rule) return true;
+    if (a.severity_score < (rule.minScore || 0)) return false;
+    if (rule.sources?.length && !rule.sources.includes(a.source)) return false;
+    if (rule.regions?.length && !rule.regions.some((r) => alertMatchesRegion(a, r))) return false;
+    if (rule.categories?.length && !rule.categories.some((c) => matchesSubCategory(a, c))) return false;
+    if (rule.keyword && !matchesTokenizedQuery(a._hay, rule.keyword)) return false;
+    return true;
+  }
+
+  function renderActiveFiltersBar() {
+    if (!el.activeFiltersBar) return;
+    const chips = [];
+    const addChip = (key, label) => chips.push({ key, label });
+    if (state.query.trim()) addChip("query", `Search: "${state.query.trim()}"`);
+    if (state.marketMode === "home") addChip("marketMode", `Home Market: ${state.homeMarket}`);
+    if (state.source !== "ALL") addChip("source", `Portal: ${SOURCE_LABELS[state.source] || state.source}`);
+    if (state.region !== "ALL") addChip("region", `Country/Region: ${state.region}`);
+    if (state.channel !== "ALL") addChip("channel", `Store: ${state.channel}`);
+    if (state.manufacturer !== "ALL") addChip("manufacturer", `Brand: ${state.manufacturer}`);
+    if (state.origin !== "ALL") addChip("origin", `Made In: ${state.origin}`);
+    if (state.trigger !== "ALL") addChip("trigger", `Hazard: ${state.trigger}`);
+    if (state.minScore > 0) addChip("minScore", `Risk: ${state.minScore}+`);
+    if (state.photosOnly) addChip("photosOnly", "With photo");
+    if (state.barcodesOnly) addChip("barcodesOnly", "Has Barcode");
+    if (state.watchlistOnly) addChip("watchlistOnly", "My Watchlist");
+    if (state.savedOnly) addChip("savedOnly", "★ Saved");
+    if (state.subPreviewRule) {
+      const parts = [];
+      if (state.subPreviewRule.regions?.length) parts.push(state.subPreviewRule.regions.join(", "));
+      if (state.subPreviewRule.categories?.length) parts.push(state.subPreviewRule.categories.join(", "));
+      if (state.subPreviewRule.sources?.length) parts.push(`${state.subPreviewRule.sources.length} portal(s)`);
+      addChip("subPreviewRule", `Alert Preview${parts.length ? `: ${parts.join(" · ")}` : ""}`);
+    }
+
+    if (!chips.length) {
+      el.activeFiltersBar.classList.add("hidden");
+      el.activeFiltersBar.innerHTML = "";
+      return;
+    }
+
+    el.activeFiltersBar.classList.remove("hidden");
+    el.activeFiltersBar.innerHTML =
+      chips
+        .map((c) => `<span class="active-filter-chip">${esc(c.label)} <button type="button" data-clear-filter="${esc(c.key)}" aria-label="Remove filter ${esc(c.label)}">✕</button></span>`)
+        .join("") +
+      `<button type="button" class="sub-clear-btn" data-clear-filter="ALL">Reset all</button>`;
+  }
+
   function applyFilters() {
     state.visibleLimit = 150;
     const rawQ = state.query.trim();
@@ -1042,6 +1103,7 @@
 
     state.filtered = state.alerts.filter((a) => {
       if (!alertMatchesMarketScope(a)) return false;
+      if (state.subPreviewRule && !matchesSubRule(a, state.subPreviewRule)) return false;
       if (state.source !== "ALL" && a.source !== state.source) return false;
       if (!alertMatchesRegion(a, state.region)) return false;
       if (state.channel !== "ALL" && !(a._retailers || []).includes(state.channel) && !(a.channels || []).includes(state.channel)) return false;
@@ -1058,7 +1120,7 @@
           const hitExact = a._hay.includes(q);
           const hitMake = a._hay.includes(vinInfo.make.toLowerCase()) && VEHICLE_HAY_RE.test(a._hay);
           if (!hitExact && !hitMake) return false;
-        } else if (!a._hay.includes(q)) {
+        } else if (!matchesTokenizedQuery(a._hay, rawQ)) {
           return false;
         }
       }
@@ -1067,6 +1129,7 @@
     sortFiltered();
     syncUrlState();
     updateMoreFiltersBadge();
+    renderActiveFiltersBar();
     renderKpiAndVelocity();
     renderLedger();
   }
@@ -1123,12 +1186,13 @@
           const saveBtn = `<button type="button" class="row-save-btn ${isSaved ? "saved" : ""}" data-save-id="${esc(item.record_id)}" title="Save recall to Watchlist">${isSaved ? "★" : "☆"}</button>`;
           const reasonShort = (item.ban_reason || item.hazard_type || "").slice(0, 145);
           const reasonSuffix = (item.ban_reason || "").length > 145 ? "…" : "";
+          const sourceLabel = SOURCE_LABELS[item.source] || item.source;
           return `
             <tr data-idx="${idx}">
               <td>${photoHtml}</td>
-              <td><span class="score-badge ${scoreClass(item.severity_score)}">${item.severity_score}</span>${saveBtn}</td>
+              <td><span class="score-badge ${scoreClass(item.severity_score)}">${riskLabel(item.severity_score)} · ${item.severity_score}</span>${saveBtn}</td>
               <td>
-                <span class="source-tag">${esc(item.source)}</span>
+                <span class="source-tag">${esc(sourceLabel)}</span>
                 <div class="record-sub">${esc(item.jurisdiction)}</div>
                 <div class="date-cell">${esc(item.published_date)}</div>
               </td>
@@ -1321,7 +1385,16 @@
 
     el.addWatchlistBtn.addEventListener("click", () => {
       const kw = el.searchInput.value.trim();
-      if (!kw) return;
+      if (!kw) {
+        el.searchInput.focus();
+        const dock = el.searchInput.closest(".search-dock");
+        if (dock) {
+          dock.classList.remove("pulse-attention");
+          void dock.offsetWidth;
+          dock.classList.add("pulse-attention");
+        }
+        return;
+      }
       const wType = el.watchlistTypeSelect?.value || "keyword";
       addWatchlistItem(wType, kw);
     });
@@ -1360,7 +1433,7 @@
       }
     });
 
-    el.clearSearch.addEventListener("click", () => {
+    const resetAllFilters = () => {
       state.query = "";
       state.source = "ALL";
       state.region = "ALL";
@@ -1373,7 +1446,52 @@
       state.barcodesOnly = false;
       state.watchlistOnly = false;
       state.savedOnly = false;
+      state.marketMode = "all";
+      state.subPreviewRule = null;
       el.searchInput.value = "";
+      saveStorage(MARKET_KEY, {
+        mode: state.marketMode,
+        home: state.homeMarket,
+        travelPass: state.travelPass,
+        travelUntilMs: state.travelUntilMs,
+      });
+      renderMarketControls();
+      syncFilterControlsFromState();
+      renderAnalytics();
+      applyFilters();
+    };
+
+    el.clearSearch.addEventListener("click", resetAllFilters);
+
+    el.activeFiltersBar?.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-clear-filter]");
+      if (!btn) return;
+      const key = btn.dataset.clearFilter;
+      if (key === "ALL") {
+        resetAllFilters();
+        return;
+      }
+      if (key === "query") {
+        state.query = "";
+        el.searchInput.value = "";
+      } else if (key === "marketMode") {
+        state.marketMode = "all";
+        saveStorage(MARKET_KEY, {
+          mode: state.marketMode,
+          home: state.homeMarket,
+          travelPass: state.travelPass,
+          travelUntilMs: state.travelUntilMs,
+        });
+        renderMarketControls();
+      } else if (key === "minScore") {
+        state.minScore = 0;
+      } else if (["photosOnly", "barcodesOnly", "watchlistOnly", "savedOnly"].includes(key)) {
+        state[key] = false;
+      } else if (key === "subPreviewRule") {
+        state.subPreviewRule = null;
+      } else if (key in state) {
+        state[key] = "ALL";
+      }
       syncFilterControlsFromState();
       renderAnalytics();
       applyFilters();
@@ -1719,8 +1837,8 @@
 
     el.subPreviewBtn?.addEventListener("click", () => {
       state.marketMode = "all";
-      state.region = state.subRegions.size === 1 ? [...state.subRegions][0] : "ALL";
-      state.source = state.subSources.size === 1 ? [...state.subSources][0] : "ALL";
+      state.source = "ALL";
+      state.region = "ALL";
       state.channel = "ALL";
       state.manufacturer = "ALL";
       state.origin = "ALL";
@@ -1730,14 +1848,31 @@
       state.watchlistOnly = false;
       state.savedOnly = false;
       state.minScore = state.subMinScore;
-      if (state.subKeyword.trim()) {
-        state.query = state.subKeyword.trim();
-      } else if (state.subCategories.size === 1) {
-        state.query = [...state.subCategories][0];
-      } else {
-        state.query = "";
-      }
+      state.query = state.subKeyword.trim();
       el.searchInput.value = state.query;
+
+      const needRule =
+        state.subRegions.size > 0 ||
+        state.subCategories.size > 0 ||
+        state.subSources.size > 0;
+      if (needRule) {
+        state.subPreviewRule = {
+          regions: [...state.subRegions],
+          categories: [...state.subCategories],
+          sources: [...state.subSources],
+          minScore: state.subMinScore,
+          keyword: state.subKeyword.trim(),
+        };
+      } else {
+        state.subPreviewRule = null;
+      }
+      if (state.subRegions.size === 1 && [...el.regionFilter.options].some((o) => o.value === [...state.subRegions][0])) {
+        state.region = [...state.subRegions][0];
+      }
+      if (state.subSources.size === 1) {
+        state.source = [...state.subSources][0];
+      }
+
       renderMarketControls();
       syncFilterControlsFromState();
       renderAnalytics();
@@ -2159,7 +2294,7 @@
       if (vinInfo && vinInfo.make && a._hay.includes(vinInfo.make.toLowerCase()) && VEHICLE_HAY_RE.test(a._hay)) {
         return true;
       }
-      return low.length >= 3 && a._hay.includes(low);
+      return low.length >= 3 && matchesTokenizedQuery(a._hay, clean);
     });
     return { clean, isVin, vinInfo, hits };
   }
@@ -2267,7 +2402,7 @@
     const lane = state.alerts.filter((a) => {
       if (origin !== "ALL" && a.origin_country !== origin) return false;
       if (channel !== "ALL" && !(a._retailers || []).includes(channel) && !(a.channels || []).includes(channel)) return false;
-      if (catQ && !a._hay.includes(catQ)) return false;
+      if (catQ && !matchesTokenizedQuery(a._hay, catQ)) return false;
       return true;
     });
     if (!lane.length) {
@@ -2514,6 +2649,10 @@
     renderSubBuilder();
     bindEvents();
     applyFilters();
+    if (!state.alerts.length && state.generatedAt === "unavailable" && el.emptyState) {
+      el.emptyState.textContent = "Unable to load the recall feed right now. Please refresh the page or check your connection.";
+      el.emptyState.classList.remove("hidden");
+    }
     if (state.alerts[0]) renderPoster(state.filtered[0] || state.alerts[0]);
     if (state.pendingRecordId) {
       const targetIdx = state.filtered.findIndex((a) => a.record_id === state.pendingRecordId);

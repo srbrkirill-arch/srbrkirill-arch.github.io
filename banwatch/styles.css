@@ -652,6 +652,93 @@ h1 em {
   border-color: var(--accent);
 }
 
+@keyframes shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@keyframes dockPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(75, 57, 238, 0.32), var(--shadow-md); }
+  50% { box-shadow: 0 0 0 4px rgba(75, 57, 238, 0.2), var(--shadow-md); }
+}
+
+.search-dock.pulse-attention {
+  border-color: var(--accent);
+  animation: dockPulse 0.6s ease 2;
+}
+
+.active-filters-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  background: var(--surface-tint);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-md);
+}
+
+.active-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--brand);
+  background: #ffffff;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  padding: 4px 10px;
+}
+
+.active-filter-chip button {
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0;
+  font-size: 0.78rem;
+  line-height: 1;
+}
+
+.active-filter-chip button:hover {
+  color: var(--rose);
+}
+
+.skeleton-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.skeleton-img,
+.skeleton-line {
+  background: linear-gradient(90deg, #f1f1f5 25%, #e7e7ef 50%, #f1f1f5 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s infinite linear;
+}
+
+.skeleton-img {
+  height: 175px;
+}
+
+.skeleton-body {
+  padding: 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.skeleton-line {
+  height: 12px;
+  border-radius: 6px;
+}
+
+.skeleton-line.w-40 { width: 40%; }
+.skeleton-line.w-60 { width: 60%; }
+.skeleton-line.w-90 { width: 90%; }
+
 /* Visual Recall Cards (Default Consumer View) */
 .cards-grid {
   display: grid;
@@ -2270,7 +2357,7 @@ code {
 }
 
 @media (max-width: 780px) {
-  .topbar-meta {
+  .topbar-meta .mono-pill {
     display: none;
   }
   .topbar-inner {

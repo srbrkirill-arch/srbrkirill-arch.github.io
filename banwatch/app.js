@@ -285,16 +285,16 @@
       const ms = parseDateMs(a.published_date);
       if (ms === null) return;
       const age = (refMs - ms) / dayMs;
-      if (age >= 0 && age <= 14) {
+      if (age >= 0 && age < 7) {
         totalRecent += 1;
         (a.triggers || []).forEach((t) => recentMap.set(t, (recentMap.get(t) || 0) + 1));
-      } else if (age > 14 && age <= 60) {
+      } else if (age >= 7 && age < 63) {
         totalBase += 1;
         (a.triggers || []).forEach((t) => baseMap.set(t, (baseMap.get(t) || 0) + 1));
       }
     });
 
-    const totalBaseAvg = (totalBase / 46.0) * 14.0;
+    const totalBaseAvg = totalBase / 8.0;
     const totalDenom = Math.max(0.5, totalBaseAvg);
     const totalPct = Math.round(((totalRecent - totalDenom) / totalDenom) * 100);
     const totalBadgeClass = totalPct > 5 ? "spike-up" : totalPct < -5 ? "spike-down" : "spike-flat";
@@ -305,28 +305,28 @@
     allTriggers.forEach((trig) => {
       const rCnt = recentMap.get(trig) || 0;
       const bCnt = baseMap.get(trig) || 0;
-      if (rCnt < 1 && bCnt < 2) return;
-      const bAvg = (bCnt / 46.0) * 14.0;
+      if (rCnt < 1 && bCnt < 3) return;
+      const bAvg = bCnt / 8.0;
       const denom = Math.max(0.5, bAvg);
       const ratio = Number((rCnt / denom).toFixed(2));
       const pct = Math.round(((rCnt - denom) / denom) * 100);
       const dir = pct > 5 ? "up" : pct < -5 ? "down" : "flat";
-      rows.push({ trigger: trig, recent_14d: rCnt, baseline_14d_avg: Number(bAvg.toFixed(1)), ratio, pct, dir });
+      rows.push({ trigger: trig, recent_7d: rCnt, baseline_7d_avg: Number(bAvg.toFixed(1)), ratio, pct, dir });
     });
 
     if (state.spikeDir === "up") {
-      rows = rows.filter((r) => r.dir === "up").sort((a, b) => b.pct - a.pct || b.recent_14d - a.recent_14d);
+      rows = rows.filter((r) => r.dir === "up").sort((a, b) => b.pct - a.pct || b.recent_7d - a.recent_7d);
     } else if (state.spikeDir === "down") {
-      rows = rows.filter((r) => r.dir === "down").sort((a, b) => a.pct - b.pct || b.baseline_14d_avg - a.baseline_14d_avg);
+      rows = rows.filter((r) => r.dir === "down").sort((a, b) => a.pct - b.pct || b.baseline_7d_avg - a.baseline_7d_avg);
     } else {
-      rows.sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct) || b.recent_14d - a.recent_14d);
+      rows.sort((a, b) => Math.abs(b.pct) - Math.abs(a.pct) || b.recent_7d - a.recent_7d);
     }
 
     const summaryHtml = `
-      <div class="spike-row" data-trigger="ALL" title="Region overall 14d pace vs 15-60d average">
+      <div class="spike-row" data-trigger="ALL" title="Region weekly (7d) pace vs prior 8-week average">
         <div>
           <div class="spike-name">Overall (${esc(state.spikeRegion === "ALL" ? "Global" : state.spikeRegion)})</div>
-          <div class="spike-sub">${totalRecent} in 14d vs ${totalBaseAvg.toFixed(1)} avg</div>
+          <div class="spike-sub">${totalRecent} in 7d vs ${totalBaseAvg.toFixed(1)}/wk</div>
         </div>
         <span class="${totalBadgeClass}">${totalPct > 5 ? "↑ " : totalPct < -5 ? "↓ " : ""}${totalSign}</span>
       </div>`;
@@ -339,7 +339,7 @@
         <div class="spike-row" data-trigger="${esc(sp.trigger)}" title="Filter ${esc(sp.trigger)} in ${esc(state.spikeRegion)}">
           <div>
             <div class="spike-name">${esc(sp.trigger)}</div>
-            <div class="spike-sub">${sp.recent_14d} in 14d vs ${sp.baseline_14d_avg} avg</div>
+            <div class="spike-sub">${sp.recent_7d} in 7d vs ${sp.baseline_7d_avg}/wk</div>
           </div>
           <span class="${badgeCls}">${arrow}${pctText} (${sp.ratio}x)</span>
         </div>`;

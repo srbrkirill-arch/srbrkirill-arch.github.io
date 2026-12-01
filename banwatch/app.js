@@ -93,6 +93,11 @@
   }
 
   const savedMarket = loadStorage(MARKET_KEY, {}) || {};
+  const LEGACY_COUNTRY_ALIAS = {
+    US: "United States",
+    UK: "United Kingdom",
+  };
+  const normalizeLegacyMarket = (val) => LEGACY_COUNTRY_ALIAS[val] || val;
 
   const state = {
     alerts: [],
@@ -112,8 +117,8 @@
     savedOnly: false,
     proPreview: Boolean(loadStorage(PRO_MODE_KEY, false)),
     marketMode: savedMarket.mode === "home" ? "home" : "all",
-    homeMarket: savedMarket.home || "Europe",
-    travelPass: savedMarket.travelPass || "",
+    homeMarket: normalizeLegacyMarket(savedMarket.home || "Europe"),
+    travelPass: normalizeLegacyMarket(savedMarket.travelPass || ""),
     travelUntilMs: Number(savedMarket.travelUntilMs || 0),
     savedIds: new Set(Array.isArray(loadStorage(SAVED_KEY, [])) ? loadStorage(SAVED_KEY, []) : []),
     scanHistory: Array.isArray(loadStorage(SCAN_HISTORY_KEY, [])) ? loadStorage(SCAN_HISTORY_KEY, []) : [],
@@ -579,12 +584,13 @@
 
   function alertMatchesRegion(a, regionKey) {
     if (!regionKey || regionKey === "ALL") return true;
+    const normKey = normalizeLegacyMarket(regionKey.replace(/^EU\s*\((.+)\)$/i, "$1").trim());
     const j = String(a.jurisdiction || "");
-    if (regionKey === "Europe") return a.region === "Europe" || j.startsWith("EU");
-    if (a.region === regionKey || j === regionKey) return true;
-    if (regionKey === "US") return j === "US" || j === "United States" || j.startsWith("US (");
-    if (regionKey === "UK") return j === "UK" || j === "United Kingdom" || j.startsWith("EU (United Kingdom");
-    return j === `EU (${regionKey})`;
+    if (normKey === "Europe") return a.region === "Europe" || j.startsWith("EU");
+    if (a.region === normKey || j === normKey) return true;
+    if (normKey === "United States") return j === "US" || j === "United States" || j.startsWith("US (");
+    if (normKey === "United Kingdom") return j === "UK" || j === "United Kingdom" || j.startsWith("EU (United Kingdom");
+    return j === `EU (${normKey})`;
   }
 
   function alertMatchesMarketScope(a) {
@@ -647,7 +653,7 @@
         el.searchInput.value = state.query;
       }
       if (params.has("source")) state.source = params.get("source") || "ALL";
-      if (params.has("region")) state.region = params.get("region") || "ALL";
+      if (params.has("region")) state.region = normalizeLegacyMarket((params.get("region") || "ALL").replace(/^EU\s*\((.+)\)$/i, "$1").trim());
       if (params.has("channel")) state.channel = params.get("channel") || "ALL";
       if (params.has("mfr")) state.manufacturer = params.get("mfr") || "ALL";
       if (params.has("origin")) state.origin = params.get("origin") || "ALL";
@@ -747,7 +753,7 @@
       selectEl.appendChild(macroGroup);
 
       const countryGroup = document.createElement("optgroup");
-      countryGroup.label = "Specific Countries / Jurisdictions";
+      countryGroup.label = "Countries";
       [...jurisCounts.entries()]
         .filter(([, cnt]) => cnt >= 1)
         .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
@@ -2063,14 +2069,16 @@
     "North America",
     "Latin America",
     "Asia-Pacific",
-    "US",
+    "United States",
     "Canada",
     "Mexico",
     "Brazil",
     "Switzerland",
-    "UK",
+    "United Kingdom",
     "France",
-    "EU (Germany)",
+    "Germany",
+    "Italy",
+    "Spain",
     "Indonesia",
     "Japan",
     "China",

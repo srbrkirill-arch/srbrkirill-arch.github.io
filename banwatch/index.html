@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>BANWATCH — Check Product Recalls &amp; Safety Alerts</title>
-  <meta name="description" content="Simple, free search across 85+ countries for recalled food, toys, electronics, cosmetics, and vehicles." />
+  <meta name="description" content="Simple, free search across 75+ countries for recalled food, toys, electronics, cosmetics, and vehicles." />
   <link rel="canonical" href="https://srbrkirill-arch.github.io/banwatch/" />
   <meta property="og:title" content="BANWATCH — Product Safety &amp; Recall Lookup" />
   <meta property="og:description" content="Check if your food, toys, or household items are safe. Search 3,700+ official recalls across 85+ jurisdictions." />
@@ -54,7 +54,7 @@
     <div id="panel-recalls" class="main-tab-panel" role="tabpanel" aria-labelledby="nav-tab-recalls">
       <section class="hero-simple">
         <div class="hero-simple-inner">
-          <p class="eyebrow">85+ COUNTRIES • OFFICIAL SAFETY PORTALS • FREE TO CHECK</p>
+          <p class="eyebrow">75+ COUNTRIES • OFFICIAL SAFETY PORTALS • FREE TO CHECK</p>
           <h1>Check if your food, toys, or home products are <em>safe</em>.</h1>
           <p class="lead">
             Search official safety recalls from around the world in seconds — clear photos, simple reasons, and what to do next.
@@ -70,6 +70,12 @@
                 autocomplete="off"
               />
               <span class="kbd-hint" aria-hidden="true">/</span>
+              <label class="search-region-wrap" title="Filter by region or country">
+                <span class="search-region-icon" aria-hidden="true">🌐</span>
+                <select id="region-filter" class="search-region-select" aria-label="Filter by region or country">
+                  <option value="ALL">All Countries</option>
+                </select>
+              </label>
               <button id="open-scanner-btn" class="ghost-btn teal-ghost" type="button" title="Scan barcode / check VIN or photo">⊞ Scan Barcode</button>
               <button id="clear-search" class="ghost-btn" type="button" title="Clear search and filters">Clear</button>
             </div>
@@ -114,13 +120,6 @@
           </div>
 
           <div class="toolbar-controls">
-            <label class="select-wrap">
-              <span>Country / Region</span>
-              <select id="region-filter">
-                <option value="ALL">All Countries</option>
-              </select>
-            </label>
-
             <label class="checkbox-pill">
               <input id="photo-only-filter" type="checkbox" />
               <span>With photo</span>
@@ -293,9 +292,9 @@
           <label class="select-wrap compact-select" title="Choose your primary home market">
             <span>Home</span>
             <select id="home-market-select">
-              <option value="Europe">Europe (EU27+EEA)</option>
-              <option value="US">United States</option>
-              <option value="UK">United Kingdom</option>
+              <option value="Europe">Europe (All)</option>
+              <option value="United States">United States</option>
+              <option value="United Kingdom">United Kingdom</option>
               <option value="Canada">Canada</option>
               <option value="Australia">Australia</option>
               <option value="Japan">Japan</option>
@@ -312,8 +311,8 @@
             <select id="travel-pass-select">
               <option value="">Inactive</option>
               <option value="Europe">Europe (14d)</option>
-              <option value="US">United States (14d)</option>
-              <option value="UK">United Kingdom (14d)</option>
+              <option value="United States">United States (14d)</option>
+              <option value="United Kingdom">United Kingdom (14d)</option>
               <option value="Canada">Canada (14d)</option>
               <option value="Japan">Japan (14d)</option>
               <option value="South Korea">South Korea (14d)</option>
@@ -538,7 +537,7 @@
               </tr>
             </thead>
             <tbody>
-              <tr><td>Browse recent recalls (85+ jurisdictions)</td><td>✓ Free</td><td>✓ Unlimited</td></tr>
+              <tr><td>Browse recent recalls (75+ countries)</td><td>✓ Free</td><td>✓ Unlimited</td></tr>
               <tr><td>Search products, brands, substances &amp; retailers</td><td>✓ Free</td><td>✓ Unlimited</td></tr>
               <tr><td>Recall detail dossiers &amp; deep links</td><td>✓ Free</td><td>✓ Unlimited</td></tr>
               <tr><td>Official-source links &amp; recommended actions</td><td>✓ Free</td><td>✓ Unlimited</td></tr>
@@ -712,7 +711,7 @@
   <footer class="site-footer">
     <div class="shell footer-inner">
       <div>
-        <strong>BANWATCH</strong> — Free product recall &amp; safety alerts across 85+ jurisdictions.
+        <strong>BANWATCH</strong> — Free product recall &amp; safety alerts across 75+ countries.
         Always verify critical notices on the official authority link.
       </div>
       <div class="footer-links">
@@ -800,7 +799,7 @@
         <video id="scanner-video" autoplay playsinline muted></video>
       </div>
 
-      <div id="scanner-status" class="tool-summary">Checks barcodes or car VINs across 46+ official safety portals (85+ jurisdictions).</div>
+      <div id="scanner-status" class="tool-summary">Checks barcodes or car VINs across 46+ official safety portals (75+ countries).</div>
       <div id="scanner-result" class="scanner-result"></div>
 
       <div class="scanner-history-head">

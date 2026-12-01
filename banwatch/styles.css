@@ -298,6 +298,39 @@ h1 em {
   color: var(--subtle);
 }
 
+.search-region-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-left: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-soft);
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.search-region-wrap:hover,
+.search-region-wrap:focus-within {
+  background: var(--surface-tint);
+}
+
+.search-region-icon {
+  font-size: 0.88rem;
+  line-height: 1;
+}
+
+.search-region-select {
+  border: none;
+  background: transparent;
+  font-family: var(--sans);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--brand);
+  outline: none;
+  max-width: 195px;
+  cursor: pointer;
+}
+
 .kbd-hint {
   font-family: var(--mono);
   font-size: 0.7rem;
@@ -2373,6 +2406,14 @@ code {
   }
   .search-input-wrap {
     flex-wrap: wrap;
+  }
+  .search-region-wrap {
+    border-left: none;
+    flex: 1 1 180px;
+  }
+  .search-region-select {
+    max-width: 100%;
+    width: 100%;
   }
   .drawer-head {
     flex-wrap: wrap;

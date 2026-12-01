@@ -17,16 +17,39 @@
     OONI_CONFIRMED_BLOCK: "OONI Digital Blocks",
   };
 
+  const WATCHLIST_KEY = "banwatch_watchlist_v1";
+
+  function loadWatchlist() {
+    try {
+      const raw = localStorage.getItem(WATCHLIST_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.filter(Boolean).slice(0, 12);
+      }
+    } catch (_) {}
+    return ["Amazon", "lithium", "cadmium"];
+  }
+
+  function saveWatchlist(list) {
+    try {
+      localStorage.setItem(WATCHLIST_KEY, JSON.stringify(list));
+    } catch (_) {}
+  }
+
   const state = {
     alerts: [],
     analytics: {},
     generatedAt: "",
     source: "ALL",
+    channel: "ALL",
     manufacturer: "ALL",
     origin: "ALL",
     trigger: "ALL",
     minScore: 0,
     photosOnly: false,
+    barcodesOnly: false,
+    watchlistOnly: false,
+    watchlist: loadWatchlist(),
     query: "",
     visibleLimit: 150,
     filtered: [],
@@ -38,16 +61,23 @@
     metaCount: document.getElementById("meta-count"),
     visibleCount: document.getElementById("visible-count"),
     searchInput: document.getElementById("search-input"),
+    addWatchlistBtn: document.getElementById("add-watchlist-btn"),
+    watchlistPills: document.getElementById("watchlist-pills"),
+    watchlistMatchCount: document.getElementById("watchlist-match-count"),
     clearSearch: document.getElementById("clear-search"),
     sourceTabs: document.getElementById("source-tabs"),
-    triggerBars: document.getElementById("trigger-bars"),
+    spikeList: document.getElementById("spike-list"),
+    channelBars: document.getElementById("channel-bars"),
     clusterBars: document.getElementById("cluster-bars"),
     earlyLagList: document.getElementById("early-lag-list"),
+    channelFilter: document.getElementById("channel-filter"),
     manufacturerFilter: document.getElementById("manufacturer-filter"),
     originFilter: document.getElementById("origin-filter"),
     triggerFilter: document.getElementById("trigger-filter"),
     scoreFilter: document.getElementById("score-filter"),
     photoOnlyFilter: document.getElementById("photo-only-filter"),
+    barcodeOnlyFilter: document.getElementById("barcode-only-filter"),
+    watchlistOnlyFilter: document.getElementById("watchlist-only-filter"),
     feedTbody: document.getElementById("feed-tbody"),
     emptyState: document.getElementById("empty-state"),
     loadMoreWrap: document.getElementById("load-more-wrap"),
@@ -60,6 +90,9 @@
     drawerGallery: document.getElementById("drawer-gallery"),
     drawerMeta: document.getElementById("drawer-meta"),
     drawerReason: document.getElementById("drawer-reason"),
+    drawerIdentifiers: document.getElementById("drawer-identifiers"),
+    drawerSoldAt: document.getElementById("drawer-sold-at"),
+    drawerRemedy: document.getElementById("drawer-remedy"),
     drawerAction: document.getElementById("drawer-action"),
     drawerTriggers: document.getElementById("drawer-triggers"),
     drawerLink: document.getElementById("drawer-link"),
@@ -80,7 +113,48 @@
     return "score-mid";
   }
 
+  function itemHaystack(a) {
+    return `${a.title} ${a.manufacturer} ${a.ban_reason} ${a.category} ${a.hazard_type} ${a.origin_country} ${a.jurisdiction} ${a.sold_at || ""} ${a.batch_or_model || ""} ${(a.barcodes || []).join(" ")} ${(a.channels || []).join(" ")} ${a.action_taken} ${(a.triggers || []).join(" ")} ${a.record_id}`.toLowerCase();
+  }
+
+  function matchesWatchlist(a) {
+    if (!state.watchlist.length) return false;
+    const hay = itemHaystack(a);
+    return state.watchlist.some((kw) => hay.includes(kw.toLowerCase()));
+  }
+
+  function renderWatchlist() {
+    const matchCount = state.alerts.filter(matchesWatchlist).length;
+    el.watchlistMatchCount.textContent = String(matchCount);
+    if (!state.watchlist.length) {
+      el.watchlistPills.innerHTML = `<span class="record-sub">Empty — type keyword above and click + Watchlist</span>`;
+      return;
+    }
+    el.watchlistPills.innerHTML = state.watchlist
+      .map(
+        (kw, idx) => `
+        <span class="watch-pill" data-kw="${esc(kw)}" title="Click to search ${esc(kw)}">
+          <span>${esc(kw)}</span>
+          <button type="button" data-del-idx="${idx}" aria-label="Remove ${esc(kw)}">✕</button>
+        </span>`
+      )
+      .join("");
+  }
+
   function hydrateFilters() {
+    const chCounts = new Map();
+    state.alerts.forEach((a) => {
+      (a.channels || []).forEach((ch) => chCounts.set(ch, (chCounts.get(ch) || 0) + 1));
+    });
+    [...chCounts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .forEach(([ch, count]) => {
+        const opt = document.createElement("option");
+        opt.value = ch;
+        opt.textContent = `${ch} (${count})`;
+        el.channelFilter.appendChild(opt);
+      });
+
     const mfrCounts = new Map();
     state.alerts.forEach((a) => {
       const m = (a.manufacturer || "").trim();
@@ -168,20 +242,49 @@
       )
       .join("");
 
-    const topTriggers = (state.analytics.top_triggers || []).slice(0, 6);
-    const maxTrig = topTriggers[0]?.[1] || 1;
-    el.triggerBars.innerHTML = topTriggers
-      .map(
-        ([name, count]) => `
-        <div class="bar-row" data-trigger="${esc(name)}" title="Click to filter by ${esc(name)}">
-          <div class="bar-label-row">
-            <span>${esc(name)}</span>
-            <strong>${count}</strong>
-          </div>
-          <div class="bar-track"><div class="bar-fill" style="width:${Math.round((count / maxTrig) * 100)}%"></div></div>
-        </div>`
-      )
-      .join("");
+    const spikes = state.analytics.emerging_spikes || [];
+    if (spikes.length) {
+      el.spikeList.innerHTML = spikes
+        .map(
+          (sp) => `
+          <div class="spike-row" data-trigger="${esc(sp.trigger)}" title="Click to filter by ${esc(sp.trigger)}">
+            <div>
+              <div class="spike-name">${esc(sp.trigger)}</div>
+              <div class="spike-sub">${sp.recent_14d} in 14d vs ${sp.baseline_14d_avg} avg</div>
+            </div>
+            <span class="spike-up">${sp.acceleration}x</span>
+          </div>`
+        )
+        .join("");
+    } else {
+      const topTriggers = (state.analytics.top_triggers || []).slice(0, 6);
+      el.spikeList.innerHTML = topTriggers
+        .map(
+          ([name, count]) => `
+          <div class="spike-row" data-trigger="${esc(name)}">
+            <div class="spike-name">${esc(name)}</div>
+            <span class="spike-up">${count}</span>
+          </div>`
+        )
+        .join("");
+    }
+
+    const topChannels = (state.analytics.top_channels || []).slice(0, 6);
+    const maxCh = topChannels[0]?.[1] || 1;
+    el.channelBars.innerHTML = topChannels.length
+      ? topChannels
+          .map(
+            ([name, count]) => `
+            <div class="bar-row" data-channel="${esc(name)}" title="Click to filter ${esc(name)}">
+              <div class="bar-label-row">
+                <span>${esc(name)}</span>
+                <strong>${count}</strong>
+              </div>
+              <div class="bar-track"><div class="bar-fill" style="width:${Math.round((count / maxCh) * 100)}%"></div></div>
+            </div>`
+          )
+          .join("")
+      : `<div class="record-sub">No marketplace tags extracted yet.</div>`;
 
     const clusters = (state.analytics.origin_hazard_clusters || []).slice(0, 6);
     const maxCluster = clusters[0]?.[1] || 1;
@@ -205,15 +308,15 @@
     const q = state.query.trim().toLowerCase();
     state.filtered = state.alerts.filter((a) => {
       if (state.source !== "ALL" && a.source !== state.source) return false;
+      if (state.channel !== "ALL" && !(a.channels || []).includes(state.channel)) return false;
       if (state.manufacturer !== "ALL" && a.manufacturer !== state.manufacturer) return false;
       if (state.origin !== "ALL" && a.origin_country !== state.origin) return false;
       if (state.trigger !== "ALL" && !(a.triggers || []).includes(state.trigger)) return false;
       if (a.severity_score < state.minScore) return false;
       if (state.photosOnly && !(a.image_urls && a.image_urls.length > 0)) return false;
-      if (q) {
-        const hay = `${a.title} ${a.manufacturer} ${a.ban_reason} ${a.category} ${a.hazard_type} ${a.origin_country} ${a.jurisdiction} ${a.action_taken} ${(a.triggers || []).join(" ")} ${a.record_id}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
+      if (state.barcodesOnly && !(a.barcodes && a.barcodes.length > 0)) return false;
+      if (state.watchlistOnly && !matchesWatchlist(a)) return false;
+      if (q && !itemHaystack(a).includes(q)) return false;
       return true;
     });
     renderTable();
@@ -247,6 +350,15 @@
         .map((t) => `<span class="trig-tag">${esc(t)}</span>`)
         .join("");
 
+      const codeHtml = (item.barcodes || [])
+        .slice(0, 2)
+        .map((c) => `<span class="gtin-badge">${c.startsWith("B0") ? "ASIN" : "GTIN"} ${esc(c)}</span>`)
+        .join("");
+      const chanHtml = (item.channels || [])
+        .slice(0, 2)
+        .map((ch) => `<span class="channel-badge">${esc(ch)}</span>`)
+        .join("");
+
       const reasonShort = (item.ban_reason || item.hazard_type || "").slice(0, 145);
       const reasonSuffix = (item.ban_reason || "").length > 145 ? "…" : "";
 
@@ -264,6 +376,7 @@
           <td>
             <div class="record-title">${esc(item.title)}</div>
             <div class="record-sub">${esc(item.category)} · ${esc(item.record_id)}</div>
+            <div>${codeHtml}${chanHtml}</div>
           </td>
           <td><div class="reason-cell">${esc(reasonShort)}${reasonSuffix}</div></td>
           <td><div class="trigger-row">${triggersHtml || '<span class="record-sub">—</span>'}</div></td>
@@ -300,6 +413,15 @@
       <div><strong>Category:</strong> ${esc(item.category)}</div>
     `;
     el.drawerReason.textContent = item.ban_reason || item.hazard_type || "No detailed reason provided.";
+    const idParts = [];
+    if ((item.barcodes || []).length) idParts.push(`Barcodes / ASIN: ${item.barcodes.join(", ")}`);
+    if (item.batch_or_model) idParts.push(item.batch_or_model);
+    el.drawerIdentifiers.textContent = idParts.length ? idParts.join(" | ") : "No GTIN / batch / model code provided in source record.";
+    const soldParts = [];
+    if ((item.channels || []).length) soldParts.push(`Channels: ${item.channels.join(", ")}`);
+    if (item.sold_at) soldParts.push(item.sold_at);
+    el.drawerSoldAt.textContent = soldParts.length ? soldParts.join(" — ") : "Not specified in source notice.";
+    el.drawerRemedy.textContent = item.remedy_contact || item.action_taken || "Check official recall notice for refund/return instructions.";
     el.drawerAction.textContent = item.action_taken || item.lag_or_effective_date || "Official notice published on agency portal.";
     el.drawerTriggers.innerHTML = (item.triggers || []).length
       ? item.triggers.map((t) => `<span class="trig-tag">${esc(t)}</span>`).join("")
@@ -325,7 +447,11 @@
       "manufacturer",
       "origin_country",
       "category",
+      "barcodes",
+      "batch_or_model",
+      "channels",
       "ban_reason",
+      "remedy_contact",
       "title",
       "image_urls",
       "url",
@@ -352,20 +478,55 @@
       applyFilters();
     });
 
+    el.addWatchlistBtn.addEventListener("click", () => {
+      const kw = state.query.trim();
+      if (!kw) return;
+      if (!state.watchlist.some((w) => w.toLowerCase() === kw.toLowerCase())) {
+        state.watchlist = [kw, ...state.watchlist].slice(0, 12);
+        saveWatchlist(state.watchlist);
+        renderWatchlist();
+        applyFilters();
+      }
+    });
+
+    el.watchlistPills.addEventListener("click", (e) => {
+      const delBtn = e.target.closest("button[data-del-idx]");
+      if (delBtn) {
+        const idx = Number(delBtn.dataset.delIdx);
+        state.watchlist.splice(idx, 1);
+        saveWatchlist(state.watchlist);
+        renderWatchlist();
+        applyFilters();
+        return;
+      }
+      const pill = e.target.closest(".watch-pill");
+      if (pill) {
+        state.query = pill.dataset.kw || "";
+        el.searchInput.value = state.query;
+        applyFilters();
+      }
+    });
+
     el.clearSearch.addEventListener("click", () => {
       state.query = "";
       state.source = "ALL";
+      state.channel = "ALL";
       state.manufacturer = "ALL";
       state.origin = "ALL";
       state.trigger = "ALL";
       state.minScore = 0;
       state.photosOnly = false;
+      state.barcodesOnly = false;
+      state.watchlistOnly = false;
       el.searchInput.value = "";
+      el.channelFilter.value = "ALL";
       el.manufacturerFilter.value = "ALL";
       el.originFilter.value = "ALL";
       el.triggerFilter.value = "ALL";
       el.scoreFilter.value = "0";
       el.photoOnlyFilter.checked = false;
+      el.barcodeOnlyFilter.checked = false;
+      el.watchlistOnlyFilter.checked = false;
       renderAnalytics();
       applyFilters();
     });
@@ -386,12 +547,23 @@
       applyFilters();
     });
 
-    el.triggerBars.addEventListener("click", (e) => {
-      const row = e.target.closest(".bar-row");
+    el.spikeList.addEventListener("click", (e) => {
+      const row = e.target.closest(".spike-row");
       if (!row) return;
       state.trigger = row.dataset.trigger || "ALL";
       el.triggerFilter.value = state.trigger;
       applyFilters();
+    });
+
+    el.channelBars.addEventListener("click", (e) => {
+      const row = e.target.closest(".bar-row");
+      if (!row) return;
+      const ch = row.dataset.channel || "ALL";
+      if ([...el.channelFilter.options].some((o) => o.value === ch)) {
+        state.channel = ch;
+        el.channelFilter.value = ch;
+        applyFilters();
+      }
     });
 
     el.clusterBars.addEventListener("click", (e) => {
@@ -405,6 +577,10 @@
       }
     });
 
+    el.channelFilter.addEventListener("change", (e) => {
+      state.channel = e.target.value;
+      applyFilters();
+    });
     el.manufacturerFilter.addEventListener("change", (e) => {
       state.manufacturer = e.target.value;
       applyFilters();
@@ -423,6 +599,14 @@
     });
     el.photoOnlyFilter.addEventListener("change", (e) => {
       state.photosOnly = e.target.checked;
+      applyFilters();
+    });
+    el.barcodeOnlyFilter.addEventListener("change", (e) => {
+      state.barcodesOnly = e.target.checked;
+      applyFilters();
+    });
+    el.watchlistOnlyFilter.addEventListener("change", (e) => {
+      state.watchlistOnly = e.target.checked;
       applyFilters();
     });
 
@@ -471,11 +655,13 @@
     el.metaUpdated.textContent = `SYNC: ${state.generatedAt}`;
     const jCount = state.analytics?.jurisdiction_count;
     const imgCount = state.analytics?.with_images_count;
+    const gtinCount = state.analytics?.with_barcodes_count;
     el.metaCount.textContent = jCount
-      ? `${state.alerts.length} RECORDS · ${jCount} JURISDICTIONS${imgCount ? ` · ${imgCount} PHOTOS` : ""}`
+      ? `${state.alerts.length} RECORDS · ${jCount} JURISDICTIONS${imgCount ? ` · ${imgCount} PHOTOS` : ""}${gtinCount ? ` · ${gtinCount} GTIN/ASIN` : ""}`
       : `${state.alerts.length} RECORDS`;
 
     hydrateFilters();
+    renderWatchlist();
     renderEarlyLag();
     renderAnalytics();
     bindEvents();

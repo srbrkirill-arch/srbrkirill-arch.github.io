@@ -56,9 +56,10 @@
             <input
               id="search-input"
               type="search"
-              placeholder="Search product, brand, substance, country, or docket (e.g. cadmium, SHEIN, lithium, milk, China)…"
+              placeholder="Search EAN/GTIN barcode, ASIN, batch/lot, brand, marketplace, or substance (e.g. 3355991220164, Amazon, cadmium)…"
               autocomplete="off"
             />
+            <button id="add-watchlist-btn" class="ghost-btn accent-ghost" type="button" title="Save current query to My Watchlist">+ Watchlist</button>
             <button id="clear-search" class="ghost-btn" type="button" title="Clear search">Reset</button>
           </div>
           <div class="quick-chips" aria-label="Trending lookup shortcuts">
@@ -67,9 +68,13 @@
             <button class="chip" data-query="lead" type="button">Lead</button>
             <button class="chip" data-query="phthalates" type="button">Phthalates</button>
             <button class="chip" data-query="lithium" type="button">Lithium / Fire</button>
-            <button class="chip" data-query="magnets" type="button">Magnets</button>
+            <button class="chip" data-query="Amazon" type="button">Amazon</button>
             <button class="chip" data-query="milk" type="button">Allergens</button>
             <button class="chip" data-query="export" type="button">Export / Tariff</button>
+          </div>
+          <div id="watchlist-bar" class="watchlist-bar">
+            <span class="chip-label">My Watchlist:</span>
+            <div id="watchlist-pills" class="watchlist-pills"></div>
           </div>
         </div>
       </div>
@@ -87,7 +92,7 @@
 
   <main class="shell">
     <!-- Derived Analytics Strip -->
-    <section class="intel-strip" aria-label="Derived Concentration Intelligence">
+    <section class="intel-strip intel-strip-4" aria-label="Derived Concentration Intelligence">
       <div class="intel-card">
         <div class="intel-head">
           <h2>Active Streams</h2>
@@ -98,10 +103,18 @@
 
       <div class="intel-card">
         <div class="intel-head">
-          <h2>Top Hazard Triggers</h2>
-          <span class="mono-note">Extracted &amp; normalized</span>
+          <h2>Horizon Spike Radar</h2>
+          <span class="mono-note">14d vs prior baseline</span>
         </div>
-        <div id="trigger-bars" class="bar-list"></div>
+        <div id="spike-list" class="spike-list"></div>
+      </div>
+
+      <div class="intel-card">
+        <div class="intel-head">
+          <h2>Marketplace Exposure</h2>
+          <span class="mono-note">Click channel to filter</span>
+        </div>
+        <div id="channel-bars" class="bar-list"></div>
       </div>
 
       <div class="intel-card">
@@ -121,6 +134,12 @@
           <span id="visible-count" class="mono-pill">Showing 0</span>
         </div>
         <div class="toolbar-controls">
+          <label class="select-wrap">
+            <span>Channel</span>
+            <select id="channel-filter">
+              <option value="ALL">All Channels / Marketplaces</option>
+            </select>
+          </label>
           <label class="select-wrap">
             <span>Manufacturer</span>
             <select id="manufacturer-filter">
@@ -149,7 +168,15 @@
           </label>
           <label class="checkbox-pill">
             <input id="photo-only-filter" type="checkbox" />
-            <span>With photo only</span>
+            <span>With photo</span>
+          </label>
+          <label class="checkbox-pill">
+            <input id="barcode-only-filter" type="checkbox" />
+            <span>With GTIN/ASIN</span>
+          </label>
+          <label class="checkbox-pill">
+            <input id="watchlist-only-filter" type="checkbox" />
+            <span>Watchlist (<span id="watchlist-match-count">0</span>)</span>
           </label>
           <button id="export-csv-btn" class="action-btn" type="button">Export Filtered CSV (Free 25)</button>
         </div>
@@ -270,7 +297,19 @@
         <p id="drawer-reason"></p>
       </div>
       <div class="drawer-section">
-        <h3>Action / Measures / Regulatory Status</h3>
+        <h3>GTIN / Barcodes &amp; Batch / Lot</h3>
+        <p id="drawer-identifiers" class="mono-block"></p>
+      </div>
+      <div class="drawer-section">
+        <h3>Sold At / Marketplace Exposure</h3>
+        <p id="drawer-sold-at"></p>
+      </div>
+      <div class="drawer-section">
+        <h3>Remedy &amp; Support Contact (What To Do)</h3>
+        <p id="drawer-remedy"></p>
+      </div>
+      <div class="drawer-section">
+        <h3>Official Measures / Regulatory Status</h3>
         <p id="drawer-action"></p>
       </div>
       <div class="drawer-section">

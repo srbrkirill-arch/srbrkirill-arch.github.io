@@ -1,4 +1,88 @@
 (() => {
+  const APP_BUILD = "20261201-5";
+
+  const ISO2_COUNTRY_NAMES = {
+    AR: "Argentina", AT: "Austria", AU: "Australia", BA: "Bosnia and Herzegovina",
+    BE: "Belgium", BG: "Bulgaria", BO: "Bolivia", BR: "Brazil", BY: "Belarus",
+    BZ: "Belize", CA: "Canada", CH: "Switzerland", CL: "Chile", CN: "China",
+    CO: "Colombia", CR: "Costa Rica", CU: "Cuba", CY: "Cyprus", CZ: "Czechia",
+    DE: "Germany", DK: "Denmark", DO: "Dominican Republic", EC: "Ecuador",
+    EE: "Estonia", ES: "Spain", FI: "Finland", FR: "France", GB: "United Kingdom",
+    GR: "Greece", GT: "Guatemala", GY: "Guyana", HN: "Honduras", HR: "Croatia",
+    HU: "Hungary", ID: "Indonesia", IE: "Ireland", IN: "India", IR: "Iran",
+    IS: "Iceland", IT: "Italy", JM: "Jamaica", JP: "Japan", KR: "South Korea",
+    LI: "Liechtenstein", LT: "Lithuania", LU: "Luxembourg", LV: "Latvia",
+    MD: "Moldova", ME: "Montenegro", MK: "North Macedonia", MT: "Malta",
+    MX: "Mexico", MY: "Malaysia", NL: "Netherlands", NO: "Norway",
+    NZ: "New Zealand", PA: "Panama", PE: "Peru", PH: "Philippines",
+    PK: "Pakistan", PL: "Poland", PT: "Portugal", PY: "Paraguay",
+    RO: "Romania", RS: "Serbia", RU: "Russia", SE: "Sweden", SG: "Singapore",
+    SI: "Slovenia", SK: "Slovakia", SR: "Suriname", SV: "El Salvador",
+    TH: "Thailand", TR: "Turkey", TW: "Taiwan", UA: "Ukraine",
+    UK: "United Kingdom", US: "United States", UY: "Uruguay", VE: "Venezuela",
+    VN: "Vietnam",
+  };
+
+  const CANONICAL_COUNTRY_MAP = {
+    "Viet Nam": "Vietnam",
+    "Korea (Republic of)": "South Korea",
+    "Republic of Korea": "South Korea",
+    "Slovak Republic": "Slovakia",
+    "Chinese Taipei": "Taiwan",
+    "United Kingdom in respect of Northern Ireland": "United Kingdom",
+    "UK": "United Kingdom",
+    "The Netherlands": "Netherlands",
+    "People's Republic of China": "China",
+    "China (People's Republic of)": "China",
+    "United States of America": "United States",
+    "United State": "United States",
+    "US": "United States",
+    "US (Pre-Publication)": "United States",
+    "РОССИЯ": "Russia",
+    "Россия": "Russia",
+    "RU": "Russia",
+    "Türkiye": "Turkey",
+    "Unknown": "unknown",
+    "Not specified": "unknown",
+    "Не установлено Не установлено": "unknown",
+    "Не установлено": "unknown",
+    "Не указано": "unknown",
+    "Неизвестно": "unknown",
+  };
+
+  function normalizeJurisdiction(raw) {
+    let s = String(raw || "").trim();
+    if (!s) return "";
+    const euMatch = s.match(/^EU\s*\((.+)\)$/i);
+    if (euMatch) s = euMatch[1].trim();
+    if (s.toUpperCase() === "US (PRE-PUBLICATION)") return "United States";
+    if (s.length === 2 && ISO2_COUNTRY_NAMES[s.toUpperCase()]) {
+      return ISO2_COUNTRY_NAMES[s.toUpperCase()];
+    }
+    return CANONICAL_COUNTRY_MAP[s] || s;
+  }
+
+  function normalizeOriginCountry(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return "unknown";
+    const parts = s.split(/\s*,\s*(?![^(]*\))/).map((p) => p.trim()).filter(Boolean);
+    const out = [];
+    const seen = new Set();
+    parts.forEach((p) => {
+      if (/\/import$/i.test(p)) return;
+      let norm = p.length === 2 && ISO2_COUNTRY_NAMES[p.toUpperCase()]
+        ? ISO2_COUNTRY_NAMES[p.toUpperCase()]
+        : (CANONICAL_COUNTRY_MAP[p] || p);
+      if (!norm || norm.toLowerCase() === "unknown") return;
+      const key = norm.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(norm);
+      }
+    });
+    return out.length ? out.join(", ") : "unknown";
+  }
+
   const SOURCE_LABELS = {
     ALL: "All Sources",
     EU_SAFETY_GATE: "EU Safety Gate (EU27+EEA)",
@@ -476,6 +560,8 @@
     const nowCap = Date.now() + 86400000;
     let maxMs = 0;
     const prepared = rawAlerts.map((a) => {
+      a.jurisdiction = normalizeJurisdiction(a.jurisdiction);
+      a.origin_country = normalizeOriginCountry(a.origin_country);
       const ms = parseDateMs(a.published_date);
       if (ms && ms <= nowCap && ms > maxMs) maxMs = ms;
       a._ms = ms || 0;
@@ -2611,7 +2697,7 @@
         return;
       }
       const script = document.createElement("script");
-      script.src = "data/feed.js";
+      script.src = `data/feed.js?v=${APP_BUILD}`;
       script.onload = () => resolve(window.__BANWATCH_DATA__ || { generated_at: "unavailable", analytics: {}, alerts: [] });
       script.onerror = () => resolve({ generated_at: "unavailable", analytics: {}, alerts: [] });
       document.body.appendChild(script);
@@ -2622,7 +2708,7 @@
     if (window.__BANWATCH_DATA__) return window.__BANWATCH_DATA__;
     if (location.protocol !== "file:") {
       try {
-        const res = await fetch("data/feed.json");
+        const res = await fetch(`data/feed.json?v=${APP_BUILD}`, { cache: "no-store" });
         if (res.ok) return await res.json();
       } catch (err) {
         console.warn("Async feed.json fetch fell back to feed.js:", err);

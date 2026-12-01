@@ -3,12 +3,17 @@
     ALL: "All Sources",
     EU_SAFETY_GATE: "EU Safety Gate (27+ EEA)",
     OECD_GLOBAL: "OECD Global (LatAm/APAC/NA)",
+    OECD_SEARCH_BACKFILL: "OECD National Recent (Multi)",
     FR_RAPPELCONSO: "France RappelConso",
+    IE_FSAI: "Ireland FSAI (Food)",
     UK_OPSS: "UK OPSS (Non-Food)",
     UK_FSA: "UK FSA (Food)",
     US_CPSC: "US CPSC (Consumer)",
     US_USDA_FSIS: "US USDA FSIS (Food)",
     US_FEDERAL_REGISTER_PI: "US Federal Register (Pre-Pub)",
+    JP_CAA: "Japan CAA (Domestic)",
+    CN_SAMR_DPRC: "China SAMR (Domestic)",
+    KR_CONSUMER24: "South Korea Consumer24",
     OONI_CONFIRMED_BLOCK: "OONI Digital Blocks",
   };
 
@@ -17,9 +22,11 @@
     analytics: {},
     generatedAt: "",
     source: "ALL",
+    manufacturer: "ALL",
     origin: "ALL",
     trigger: "ALL",
     minScore: 0,
+    photosOnly: false,
     query: "",
     visibleLimit: 150,
     filtered: [],
@@ -36,9 +43,11 @@
     triggerBars: document.getElementById("trigger-bars"),
     clusterBars: document.getElementById("cluster-bars"),
     earlyLagList: document.getElementById("early-lag-list"),
+    manufacturerFilter: document.getElementById("manufacturer-filter"),
     originFilter: document.getElementById("origin-filter"),
     triggerFilter: document.getElementById("trigger-filter"),
     scoreFilter: document.getElementById("score-filter"),
+    photoOnlyFilter: document.getElementById("photo-only-filter"),
     feedTbody: document.getElementById("feed-tbody"),
     emptyState: document.getElementById("empty-state"),
     loadMoreWrap: document.getElementById("load-more-wrap"),
@@ -48,7 +57,9 @@
     drawerClose: document.getElementById("drawer-close"),
     drawerSource: document.getElementById("drawer-source"),
     drawerTitle: document.getElementById("drawer-title"),
+    drawerGallery: document.getElementById("drawer-gallery"),
     drawerMeta: document.getElementById("drawer-meta"),
+    drawerReason: document.getElementById("drawer-reason"),
     drawerAction: document.getElementById("drawer-action"),
     drawerTriggers: document.getElementById("drawer-triggers"),
     drawerLink: document.getElementById("drawer-link"),
@@ -70,6 +81,22 @@
   }
 
   function hydrateFilters() {
+    const mfrCounts = new Map();
+    state.alerts.forEach((a) => {
+      const m = (a.manufacturer || "").trim();
+      if (m && m !== "Not specified" && m !== "Unbranded / Not specified") {
+        mfrCounts.set(m, (mfrCounts.get(m) || 0) + 1);
+      }
+    });
+    [...mfrCounts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .forEach(([mfr, count]) => {
+        const opt = document.createElement("option");
+        opt.value = mfr;
+        opt.textContent = `${mfr} (${count})`;
+        el.manufacturerFilter.appendChild(opt);
+      });
+
     const origins = [...new Set(state.alerts.map((a) => a.origin_country).filter((x) => x && x !== "unknown"))].sort();
     origins.forEach((origin) => {
       const opt = document.createElement("option");
@@ -117,12 +144,17 @@
       "ALL",
       "EU_SAFETY_GATE",
       "OECD_GLOBAL",
+      "OECD_SEARCH_BACKFILL",
       "FR_RAPPELCONSO",
-      "US_CPSC",
-      "US_USDA_FSIS",
+      "IE_FSAI",
       "UK_OPSS",
       "UK_FSA",
+      "US_CPSC",
+      "US_USDA_FSIS",
       "US_FEDERAL_REGISTER_PI",
+      "JP_CAA",
+      "CN_SAMR_DPRC",
+      "KR_CONSUMER24",
       "OONI_CONFIRMED_BLOCK",
     ];
     el.sourceTabs.innerHTML = orderedSources
@@ -173,11 +205,13 @@
     const q = state.query.trim().toLowerCase();
     state.filtered = state.alerts.filter((a) => {
       if (state.source !== "ALL" && a.source !== state.source) return false;
+      if (state.manufacturer !== "ALL" && a.manufacturer !== state.manufacturer) return false;
       if (state.origin !== "ALL" && a.origin_country !== state.origin) return false;
       if (state.trigger !== "ALL" && !(a.triggers || []).includes(state.trigger)) return false;
       if (a.severity_score < state.minScore) return false;
+      if (state.photosOnly && !(a.image_urls && a.image_urls.length > 0)) return false;
       if (q) {
-        const hay = `${a.title} ${a.category} ${a.hazard_type} ${a.origin_country} ${a.jurisdiction} ${a.action_taken} ${(a.triggers || []).join(" ")} ${a.record_id}`.toLowerCase();
+        const hay = `${a.title} ${a.manufacturer} ${a.ban_reason} ${a.category} ${a.hazard_type} ${a.origin_country} ${a.jurisdiction} ${a.action_taken} ${(a.triggers || []).join(" ")} ${a.record_id}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -203,19 +237,35 @@
     }
 
     const rows = state.filtered.slice(0, state.visibleLimit).map((item, idx) => {
+      const firstPhoto = (item.image_urls || [])[0];
+      const photoHtml = firstPhoto
+        ? `<div class="thumb-box"><img class="thumb-img" src="${esc(firstPhoto)}" alt="${esc(item.title)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentElement.innerHTML='<span class=thumb-empty>N/A</span>'" /></div>`
+        : `<div class="thumb-box"><span class="thumb-empty">NO IMG</span></div>`;
+
       const triggersHtml = (item.triggers || [])
         .slice(0, 4)
         .map((t) => `<span class="trig-tag">${esc(t)}</span>`)
         .join("");
 
+      const reasonShort = (item.ban_reason || item.hazard_type || "").slice(0, 145);
+      const reasonSuffix = (item.ban_reason || "").length > 145 ? "…" : "";
+
       return `
         <tr data-idx="${idx}">
+          <td>${photoHtml}</td>
           <td><span class="score-badge ${scoreClass(item.severity_score)}">${item.severity_score}</span></td>
-          <td><span class="source-tag">${esc(item.source)}</span><div class="record-sub">${esc(item.jurisdiction)}</div></td>
-          <td class="date-cell">${esc(item.published_date)}</td>
+          <td>
+            <span class="source-tag">${esc(item.source)}</span>
+            <div class="record-sub">${esc(item.jurisdiction)}</div>
+            <div class="date-cell">${esc(item.published_date)}</div>
+          </td>
+          <td><span class="mfr-badge">${esc(item.manufacturer || "Not specified")}</span></td>
           <td>${esc(item.origin_country)}</td>
-          <td><strong>${esc(item.category)}</strong><div class="record-sub">${esc(item.hazard_type)}</div></td>
-          <td><div class="record-title">${esc(item.title)}</div><div class="record-sub">${esc(item.record_id)}</div></td>
+          <td>
+            <div class="record-title">${esc(item.title)}</div>
+            <div class="record-sub">${esc(item.category)} · ${esc(item.record_id)}</div>
+          </td>
+          <td><div class="reason-cell">${esc(reasonShort)}${reasonSuffix}</div></td>
           <td><div class="trigger-row">${triggersHtml || '<span class="record-sub">—</span>'}</div></td>
         </tr>`;
     });
@@ -226,14 +276,30 @@
     state.selected = item;
     el.drawerSource.textContent = `${item.source} · ${item.record_id}`;
     el.drawerTitle.textContent = item.title;
+
+    const imgs = item.image_urls || [];
+    if (imgs.length) {
+      el.drawerGallery.classList.remove("hidden");
+      el.drawerGallery.innerHTML = imgs
+        .map(
+          (u) =>
+            `<a href="${esc(u)}" target="_blank" rel="noopener"><img class="drawer-photo" src="${esc(u)}" alt="${esc(item.title)}" referrerpolicy="no-referrer" /></a>`
+        )
+        .join("");
+    } else {
+      el.drawerGallery.classList.add("hidden");
+      el.drawerGallery.innerHTML = "";
+    }
+
     el.drawerMeta.innerHTML = `
       <div><strong>Date:</strong> ${esc(item.published_date)}</div>
       <div><strong>Score:</strong> ${item.severity_score}/100</div>
-      <div><strong>Jurisdiction:</strong> ${esc(item.jurisdiction)}</div>
+      <div><strong>Manufacturer:</strong> ${esc(item.manufacturer || "Not specified")}</div>
       <div><strong>Origin:</strong> ${esc(item.origin_country)}</div>
+      <div><strong>Jurisdiction:</strong> ${esc(item.jurisdiction)}</div>
       <div><strong>Category:</strong> ${esc(item.category)}</div>
-      <div><strong>Hazard:</strong> ${esc(item.hazard_type)}</div>
     `;
+    el.drawerReason.textContent = item.ban_reason || item.hazard_type || "No detailed reason provided.";
     el.drawerAction.textContent = item.action_taken || item.lag_or_effective_date || "Official notice published on agency portal.";
     el.drawerTriggers.innerHTML = (item.triggers || []).length
       ? item.triggers.map((t) => `<span class="trig-tag">${esc(t)}</span>`).join("")
@@ -250,8 +316,21 @@
 
   function exportFilteredCsv() {
     const sample = state.filtered.slice(0, 25);
-    const cols = ["severity_score", "source", "record_id", "published_date", "jurisdiction", "origin_country", "category", "hazard_type", "title", "url"];
-    const escapeCsv = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const cols = [
+      "severity_score",
+      "source",
+      "record_id",
+      "published_date",
+      "jurisdiction",
+      "manufacturer",
+      "origin_country",
+      "category",
+      "ban_reason",
+      "title",
+      "image_urls",
+      "url",
+    ];
+    const escapeCsv = (v) => `"${String(Array.isArray(v) ? v.join(" | ") : v ?? "").replace(/"/g, '""')}"`;
     const lines = [cols.join(",")];
     sample.forEach((row) => {
       lines.push(cols.map((c) => escapeCsv(row[c])).join(","));
@@ -276,13 +355,17 @@
     el.clearSearch.addEventListener("click", () => {
       state.query = "";
       state.source = "ALL";
+      state.manufacturer = "ALL";
       state.origin = "ALL";
       state.trigger = "ALL";
       state.minScore = 0;
+      state.photosOnly = false;
       el.searchInput.value = "";
+      el.manufacturerFilter.value = "ALL";
       el.originFilter.value = "ALL";
       el.triggerFilter.value = "ALL";
       el.scoreFilter.value = "0";
+      el.photoOnlyFilter.checked = false;
       renderAnalytics();
       applyFilters();
     });
@@ -322,6 +405,10 @@
       }
     });
 
+    el.manufacturerFilter.addEventListener("change", (e) => {
+      state.manufacturer = e.target.value;
+      applyFilters();
+    });
     el.originFilter.addEventListener("change", (e) => {
       state.origin = e.target.value;
       applyFilters();
@@ -332,6 +419,10 @@
     });
     el.scoreFilter.addEventListener("change", (e) => {
       state.minScore = Number(e.target.value || 0);
+      applyFilters();
+    });
+    el.photoOnlyFilter.addEventListener("change", (e) => {
+      state.photosOnly = e.target.checked;
       applyFilters();
     });
 
@@ -379,7 +470,10 @@
 
     el.metaUpdated.textContent = `SYNC: ${state.generatedAt}`;
     const jCount = state.analytics?.jurisdiction_count;
-    el.metaCount.textContent = jCount ? `${state.alerts.length} RECORDS · ${jCount} JURISDICTIONS` : `${state.alerts.length} RECORDS`;
+    const imgCount = state.analytics?.with_images_count;
+    el.metaCount.textContent = jCount
+      ? `${state.alerts.length} RECORDS · ${jCount} JURISDICTIONS${imgCount ? ` · ${imgCount} PHOTOS` : ""}`
+      : `${state.alerts.length} RECORDS`;
 
     hydrateFilters();
     renderEarlyLag();

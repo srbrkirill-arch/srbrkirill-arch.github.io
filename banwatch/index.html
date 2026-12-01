@@ -42,7 +42,7 @@
   <header class="hero">
     <div class="shell hero-grid">
       <div class="hero-copy">
-        <p class="eyebrow">EU SAFETY GATE • OECD GLOBAL • FRANCE • UK OPSS/FSA • US CPSC/USDA/FR • OONI</p>
+        <p class="eyebrow">EU (27+ EEA) • FR • IE • UK • US • LATAM (OECD) • JAPAN • CHINA • SOUTH KOREA • OONI</p>
         <h1>Track product bans, toxic recalls &amp; <em>pre-publication</em> rules before the market reacts.</h1>
         <p class="lead">
           One normalized terminal cross-referencing dangerous consumer goods, chemical violations
@@ -122,6 +122,12 @@
         </div>
         <div class="toolbar-controls">
           <label class="select-wrap">
+            <span>Manufacturer</span>
+            <select id="manufacturer-filter">
+              <option value="ALL">All Manufacturers / Orgs</option>
+            </select>
+          </label>
+          <label class="select-wrap">
             <span>Origin</span>
             <select id="origin-filter">
               <option value="ALL">All Origins</option>
@@ -141,6 +147,10 @@
               <option value="90">Critical (90+)</option>
             </select>
           </label>
+          <label class="checkbox-pill">
+            <input id="photo-only-filter" type="checkbox" />
+            <span>With photo only</span>
+          </label>
           <button id="export-csv-btn" class="action-btn" type="button">Export Filtered CSV (Free 25)</button>
         </div>
       </div>
@@ -149,12 +159,13 @@
         <table class="ledger-table">
           <thead>
             <tr>
+              <th>Photo</th>
               <th>Score</th>
-              <th>Source</th>
-              <th>Date</th>
-              <th>Origin / Region</th>
-              <th>Category &amp; Hazard</th>
-              <th>Record / Product</th>
+              <th>Source &amp; Date</th>
+              <th>Manufacturer / Org</th>
+              <th>Origin</th>
+              <th>Product &amp; Category</th>
+              <th>Ban Reason / Причина запрета</th>
               <th>Triggers</th>
             </tr>
           </thead>
@@ -252,7 +263,12 @@
         <button id="drawer-close" class="ghost-btn" type="button" aria-label="Close details">Close ✕</button>
       </div>
       <h2 id="drawer-title" class="drawer-title"></h2>
+      <div id="drawer-gallery" class="drawer-gallery hidden"></div>
       <div id="drawer-meta" class="drawer-meta"></div>
+      <div class="drawer-section">
+        <h3>Ban Reason / Причина запрета</h3>
+        <p id="drawer-reason"></p>
+      </div>
       <div class="drawer-section">
         <h3>Action / Measures / Regulatory Status</h3>
         <p id="drawer-action"></p>

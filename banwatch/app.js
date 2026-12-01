@@ -1,19 +1,43 @@
 (() => {
   const SOURCE_LABELS = {
     ALL: "All Sources",
-    EU_SAFETY_GATE: "EU Safety Gate (27+ EEA)",
-    OECD_GLOBAL: "OECD Global (LatAm/APAC/NA)",
-    OECD_SEARCH_BACKFILL: "OECD National Recent (Multi)",
+    EU_SAFETY_GATE: "EU Safety Gate (EU27+EEA)",
+    OECD_GLOBAL: "OECD Global (RSS)",
+    OECD_SEARCH_BACKFILL: "OECD Country Recalls",
     FR_RAPPELCONSO: "France RappelConso",
-    IE_FSAI: "Ireland FSAI (Food)",
+    IE_FSAI: "Ireland FSAI",
     UK_OPSS: "UK OPSS (Non-Food)",
     UK_FSA: "UK FSA (Food)",
-    US_CPSC: "US CPSC (Consumer)",
-    US_USDA_FSIS: "US USDA FSIS (Food)",
-    US_FEDERAL_REGISTER_PI: "US Federal Register (Pre-Pub)",
-    JP_CAA: "Japan CAA (Domestic)",
-    CN_SAMR_DPRC: "China SAMR (Domestic)",
+    CH_RECALLSWISS: "Switzerland RecallSwiss",
+    RS_NEPRO: "Serbia NEPRO",
+    BY_GSKP: "Belarus Gosstandart",
+    RU_ZPP: "Russia Rospotrebnadzor",
+    MD_ANSA: "Moldova ANSA",
+    ME_POTROSAC: "Montenegro Potrosac",
+    BA_FSA: "Bosnia & Herz. FSA",
+    MK_FVA: "North Macedonia FVA",
+    TR_GUBIS: "Turkey GUBIS",
+    US_CPSC: "US CPSC",
+    US_USDA_FSIS: "US USDA FSIS",
+    US_FEDERAL_REGISTER_PI: "US Federal Register",
+    CA_HEALTH: "Canada Recalls (Open)",
+    MX_PROFECO: "Mexico PROFECO",
+    DO_PROCONSUMIDOR: "Dominican Rep. ProConsumidor",
+    HN_ARSA: "Honduras ARSA",
+    CU_CECMED: "Cuba CECMED",
+    BZ_BAHA: "Belize BAHA",
+    AR_ANMAT: "Argentina ANMAT",
+    BO_AGEMED: "Bolivia AGEMED",
+    VE_INHRR: "Venezuela INHRR",
+    GY_GNBS: "Guyana GNBS",
+    SR_GOV: "Suriname Gov",
+    ID_BPOM: "Indonesia BPOM",
+    PH_FDA: "Philippines FDA",
+    JP_CAA: "Japan CAA",
+    CN_SAMR_DPRC: "China SAMR",
     KR_CONSUMER24: "South Korea Consumer24",
+    PK_DRAP: "Pakistan DRAP",
+    AU_ACCC: "Australia ACCC",
     OONI_CONFIRMED_BLOCK: "OONI Digital Blocks",
   };
 
@@ -190,7 +214,7 @@
       const countryGroup = document.createElement("optgroup");
       countryGroup.label = "Specific Countries / Jurisdictions";
       [...jurisCounts.entries()]
-        .filter(([, cnt]) => cnt >= 5)
+        .filter(([, cnt]) => cnt >= 1)
         .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
         .forEach(([jur, cnt]) => {
           const opt = document.createElement("option");
@@ -356,23 +380,11 @@
 
     const orderedSources = [
       "ALL",
-      "EU_SAFETY_GATE",
-      "OECD_GLOBAL",
-      "OECD_SEARCH_BACKFILL",
-      "FR_RAPPELCONSO",
-      "IE_FSAI",
-      "UK_OPSS",
-      "UK_FSA",
-      "US_CPSC",
-      "US_USDA_FSIS",
-      "US_FEDERAL_REGISTER_PI",
-      "JP_CAA",
-      "CN_SAMR_DPRC",
-      "KR_CONSUMER24",
-      "OONI_CONFIRMED_BLOCK",
+      ...Object.keys(counts)
+        .filter((k) => k !== "ALL" && counts[k] > 0)
+        .sort((a, b) => counts[b] - counts[a] || a.localeCompare(b)),
     ];
     el.sourceTabs.innerHTML = orderedSources
-      .filter((key) => key === "ALL" || counts[key])
       .map(
         (key) => `
         <button class="source-btn ${state.source === key ? "active" : ""}" data-source="${esc(key)}" type="button">

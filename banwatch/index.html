@@ -192,9 +192,9 @@
             </select>
           </label>
           <label class="select-wrap">
-            <span>Channel</span>
+            <span>Retailer</span>
             <select id="channel-filter">
-              <option value="ALL">All Channels</option>
+              <option value="ALL">All Retailers / Channels</option>
             </select>
           </label>
           <label class="select-wrap">
@@ -249,13 +249,14 @@
               <th class="sortable" data-sort="date">Source &amp; Date <span class="sort-ind"></span></th>
               <th class="sortable" data-sort="manufacturer">Manufacturer / Org <span class="sort-ind"></span></th>
               <th class="sortable" data-sort="origin">Origin <span class="sort-ind"></span></th>
+              <th class="sortable" data-sort="retailers">Retailers <span class="sort-ind"></span></th>
               <th>Product &amp; Category</th>
               <th>Ban Reason / Причина запрета</th>
               <th>Triggers</th>
             </tr>
           </thead>
           <tbody id="feed-tbody">
-            <tr class="skeleton-row"><td colspan="8">Loading global safety telemetry stream…</td></tr>
+            <tr class="skeleton-row"><td colspan="9">Loading global safety telemetry stream…</td></tr>
           </tbody>
         </table>
       </div>
@@ -293,23 +294,69 @@
         </div>
       </article>
 
-      <article class="offer-card">
-        <span class="offer-tag">CUSTOM WATCHLISTS • TELEGRAM / WEBHOOK</span>
-        <h3>Category, Brand &amp; HS-Code Early Alerts</h3>
-        <p>
-          Monitor specific categories (toys, cosmetics, lithium electronics, food allergens, export rules)
-          and receive instant Telegram or webhook alerts when a matching ban or recall hits any monitored jurisdiction.
-        </p>
-        <ul class="offer-list">
-          <li>Built for Amazon/EU marketplace sellers, customs brokers &amp; QA teams</li>
-          <li>24–72h head start on US Federal Register Public Inspection Desk filings</li>
-        </ul>
-        <div class="offer-footer">
-          <div class="offer-price">$49/mo USDC <span>per custom watchlist</span></div>
-          <div class="offer-cta-row">
-            <a class="btn-solid" href="solana:525hN1VmyjSgffaMMFtYTwcCvHLNYxYvRHiWdFwvMUf5?amount=49&spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v&label=BANWATCH&message=Custom%20Watchlist%201mo">Pay 49 USDC (Solana)</a>
-            <a class="btn-outline" href="mailto:srbrkirill@gmail.com?subject=BANWATCH%20Watchlist%20Setup">Configure Watchlist</a>
+      <article class="offer-card sub-builder-card">
+        <div>
+          <span class="offer-tag">PRO SUBSCRIBER ALERTS • BY REGION &amp; CATEGORY</span>
+          <h3>Custom Early-Warning Alert Builder</h3>
+          <p>
+            Configure exact alert routing by <strong>region</strong>, <strong>product category</strong>, and minimum risk score for instant Telegram, Webhook JSON, or daily digest delivery.
+          </p>
+
+          <div class="sub-builder-group">
+            <div class="sub-label-row">
+              <span class="sub-label">1. Select Target Regions</span>
+              <button id="sub-regions-clear" class="sub-clear-btn" type="button">All Regions</button>
+            </div>
+            <div id="sub-region-pills" class="sub-pills"></div>
           </div>
+
+          <div class="sub-builder-group">
+            <div class="sub-label-row">
+              <span class="sub-label">2. Select Product Categories &amp; Hazards</span>
+              <button id="sub-categories-clear" class="sub-clear-btn" type="button">All Categories</button>
+            </div>
+            <div id="sub-category-pills" class="sub-pills"></div>
+          </div>
+
+          <div class="sub-row-controls">
+            <label class="select-wrap sub-input-wrap">
+              <span>Delivery</span>
+              <select id="sub-delivery">
+                <option value="Telegram Bot">Telegram Bot</option>
+                <option value="Webhook JSON">Webhook JSON</option>
+                <option value="Daily Email Digest">Daily Email Digest</option>
+              </select>
+            </label>
+            <label class="select-wrap sub-input-wrap">
+              <span>Min Score</span>
+              <select id="sub-min-score">
+                <option value="0">All (0+)</option>
+                <option value="70" selected>High (70+)</option>
+                <option value="90">Critical (90+)</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="sub-builder-group">
+            <input id="sub-keyword" class="sub-keyword-input" type="text" placeholder="Optional brand, HS code, or substance (e.g. cadmium, Amazon, Anker)…" autocomplete="off" />
+          </div>
+
+          <div class="sub-preview-box">
+            <div>
+              <strong id="sub-match-count">0 matching alerts</strong>
+              <div id="sub-match-meta" class="record-sub">Select regions/categories to calculate volume</div>
+            </div>
+            <button id="sub-preview-btn" class="ghost-btn accent-ghost" type="button">Preview in Feed ↑</button>
+          </div>
+        </div>
+
+        <div class="offer-footer">
+          <div class="offer-price">$49/mo USDC <span>custom multi-region alert feed</span></div>
+          <div class="offer-cta-row">
+            <a id="sub-pay-btn" class="btn-solid" href="solana:525hN1VmyjSgffaMMFtYTwcCvHLNYxYvRHiWdFwvMUf5?amount=49&spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v&label=BANWATCH&message=Custom%20Watchlist%201mo">Subscribe 49 USDC</a>
+            <a id="sub-email-btn" class="btn-outline" href="mailto:srbrkirill@gmail.com?subject=BANWATCH%20Pro%20Alert%20Setup">Send Config + TXID</a>
+          </div>
+          <button id="sub-copy-btn" class="ghost-btn sub-copy-full" type="button">Copy Alert Routing JSON Config</button>
         </div>
       </article>
 

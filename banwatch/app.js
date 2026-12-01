@@ -87,6 +87,11 @@
     filtered: [],
     selectedIndex: -1,
     selected: null,
+    subRegions: new Set(),
+    subCategories: new Set(),
+    subDelivery: "Telegram Bot",
+    subMinScore: 70,
+    subKeyword: "",
   };
 
   const el = {
@@ -148,6 +153,19 @@
     drawerTriggers: document.getElementById("drawer-triggers"),
     drawerLink: document.getElementById("drawer-link"),
     drawerCopy: document.getElementById("drawer-copy"),
+    subRegionPills: document.getElementById("sub-region-pills"),
+    subCategoryPills: document.getElementById("sub-category-pills"),
+    subRegionsClear: document.getElementById("sub-regions-clear"),
+    subCategoriesClear: document.getElementById("sub-categories-clear"),
+    subDelivery: document.getElementById("sub-delivery"),
+    subMinScore: document.getElementById("sub-min-score"),
+    subKeyword: document.getElementById("sub-keyword"),
+    subMatchCount: document.getElementById("sub-match-count"),
+    subMatchMeta: document.getElementById("sub-match-meta"),
+    subPreviewBtn: document.getElementById("sub-preview-btn"),
+    subPayBtn: document.getElementById("sub-pay-btn"),
+    subEmailBtn: document.getElementById("sub-email-btn"),
+    subCopyBtn: document.getElementById("sub-copy-btn"),
   };
 
   function esc(val) {
@@ -178,13 +196,56 @@
     return Number.isNaN(ms) ? null : ms;
   }
 
+  function extractCleanRetailers(a) {
+    const out = [];
+    const seen = new Set();
+    const add = (name) => {
+      const clean = String(name || "")
+        .replace(/^Other\(([^)]+)\)$/i, "$1")
+        .replace(/\(\s*\)$/g, "")
+        .replace(/\(https?:\/\/[^)]+\)$/i, "")
+        .replace(/https?:\/\/(?:www\.)?/i, "")
+        .split("/")[0]
+        .trim();
+      if (!clean || clean.length < 2 || /^(other|none|unknown|not specified|n\/a|-)$/i.test(clean)) return;
+      const key = clean.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(clean);
+      }
+    };
+
+    (a.channels || []).forEach(add);
+    const rawSold = String(a.sold_at || "");
+    if (rawSold) {
+      rawSold.split(/[\/;|¤]+/).forEach((tok) => {
+        const trimmed = tok.trim();
+        if (!trimmed) return;
+        const mOther = trimmed.match(/^Other\(([^)]+)\)/i);
+        if (mOther) {
+          add(mOther[1]);
+          return;
+        }
+        const mNamed = trimmed.match(/^([A-Za-z0-9 &.'-]+)\(/);
+        if (mNamed && mNamed[1].trim().toLowerCase() !== "other") {
+          add(mNamed[1]);
+          return;
+        }
+        if (trimmed.length <= 42) add(trimmed);
+      });
+    }
+    return out.slice(0, 6);
+  }
+
   function prepareAlerts(rawAlerts) {
     let maxMs = 0;
     const prepared = rawAlerts.map((a) => {
       const ms = parseDateMs(a.published_date);
       if (ms && ms > maxMs) maxMs = ms;
       a._ms = ms || 0;
-      a._hay = `${a.title} ${a.manufacturer} ${a.ban_reason} ${a.category} ${a.hazard_type} ${a.origin_country} ${a.jurisdiction} ${a.region || ""} ${a.sold_at || ""} ${a.batch_or_model || ""} ${(a.barcodes || []).join(" ")} ${(a.channels || []).join(" ")} ${a.action_taken} ${(a.triggers || []).join(" ")} ${a.record_id}`.toLowerCase();
+      a._retailers = extractCleanRetailers(a);
+      a._retailerStr = a._retailers.join(", ");
+      a._hay = `${a.title} ${a.manufacturer} ${a.ban_reason} ${a.category} ${a.hazard_type} ${a.origin_country} ${a.jurisdiction} ${a.region || ""} ${a._retailerStr} ${a.sold_at || ""} ${a.batch_or_model || ""} ${(a.barcodes || []).join(" ")} ${(a.channels || []).join(" ")} ${a.action_taken} ${(a.triggers || []).join(" ")} ${a.record_id}`.toLowerCase();
       return a;
     });
     state.refMaxMs = maxMs || Date.now();
@@ -288,7 +349,7 @@
     state.alerts.forEach((a) => {
       if (a.region) regionCounts.set(a.region, (regionCounts.get(a.region) || 0) + 1);
       if (a.jurisdiction) jurisCounts.set(a.jurisdiction, (jurisCounts.get(a.jurisdiction) || 0) + 1);
-      (a.channels || []).forEach((ch) => chCounts.set(ch, (chCounts.get(ch) || 0) + 1));
+      (a._retailers || []).forEach((ch) => chCounts.set(ch, (chCounts.get(ch) || 0) + 1));
       const m = (a.manufacturer || "").trim();
       if (m && m !== "Not specified" && m !== "Unbranded / Not specified") {
         mfrCounts.set(m, (mfrCounts.get(m) || 0) + 1);
@@ -596,6 +657,9 @@
       if (field === "origin") {
         return String(a.origin_country || "").localeCompare(String(b.origin_country || "")) * mult;
       }
+      if (field === "retailers") {
+        return String(a._retailerStr || "").localeCompare(String(b._retailerStr || "")) * mult;
+      }
       return 0;
     });
   }
@@ -606,7 +670,7 @@
     state.filtered = state.alerts.filter((a) => {
       if (state.source !== "ALL" && a.source !== state.source) return false;
       if (!alertMatchesRegion(a, state.region)) return false;
-      if (state.channel !== "ALL" && !(a.channels || []).includes(state.channel)) return false;
+      if (state.channel !== "ALL" && !(a._retailers || []).includes(state.channel) && !(a.channels || []).includes(state.channel)) return false;
       if (state.manufacturer !== "ALL" && a.manufacturer !== state.manufacturer) return false;
       if (state.origin !== "ALL" && a.origin_country !== state.origin) return false;
       if (state.trigger !== "ALL" && !(a.triggers || []).includes(state.trigger)) return false;
@@ -648,6 +712,19 @@
     }
 
     const slice = state.filtered.slice(0, state.visibleLimit);
+    const renderRetailersBadges = (item, maxItems = 3) => {
+      const chSet = new Set((item.channels || []).map((c) => c.toLowerCase()));
+      const list = (item._retailers || []).slice(0, maxItems);
+      if (!list.length) return `<span class="record-sub">—</span>`;
+      return list
+        .map((r) =>
+          chSet.has(r.toLowerCase())
+            ? `<span class="channel-badge">${esc(r)}</span>`
+            : `<span class="retailer-tag">${esc(r)}</span>`
+        )
+        .join("");
+    };
+
     if (!isCards) {
       el.feedTbody.innerHTML = slice
         .map((item, idx) => {
@@ -657,7 +734,7 @@
             : `<div class="thumb-box"><span class="thumb-empty">NO IMG</span></div>`;
           const triggersHtml = (item.triggers || []).slice(0, 4).map((t) => `<span class="trig-tag">${esc(t)}</span>`).join("");
           const codeHtml = (item.barcodes || []).slice(0, 2).map((c) => `<span class="gtin-badge">${c.startsWith("B0") ? "ASIN" : "GTIN"} ${esc(c)}</span>`).join("");
-          const chanHtml = (item.channels || []).slice(0, 2).map((ch) => `<span class="channel-badge">${esc(ch)}</span>`).join("");
+          const retailersHtml = renderRetailersBadges(item, 3);
           const reasonShort = (item.ban_reason || item.hazard_type || "").slice(0, 145);
           const reasonSuffix = (item.ban_reason || "").length > 145 ? "…" : "";
           return `
@@ -671,10 +748,11 @@
               </td>
               <td><span class="mfr-badge">${esc(item.manufacturer || "Not specified")}</span></td>
               <td>${esc(item.origin_country)}</td>
+              <td><div class="retailer-cell">${retailersHtml}</div></td>
               <td>
                 <div class="record-title">${esc(item.title)}</div>
                 <div class="record-sub">${esc(item.category)} · ${esc(item.record_id)}</div>
-                <div>${codeHtml}${chanHtml}</div>
+                <div>${codeHtml}</div>
               </td>
               <td><div class="reason-cell">${esc(reasonShort)}${reasonSuffix}</div></td>
               <td><div class="trigger-row">${triggersHtml || '<span class="record-sub">—</span>'}</div></td>
@@ -690,6 +768,9 @@
             : `<span class="thumb-empty">NO PRODUCT PHOTO</span>`;
           const reasonShort = (item.ban_reason || item.hazard_type || "").slice(0, 150);
           const triggersHtml = (item.triggers || []).slice(0, 3).map((t) => `<span class="trig-tag">${esc(t)}</span>`).join("");
+          const retailersHtml = (item._retailers || []).length
+            ? `<div class="card-retailers"><span>Retailers:</span>${renderRetailersBadges(item, 3)}</div>`
+            : "";
           return `
             <article class="recall-card" data-idx="${idx}">
               <div class="recall-card-media">
@@ -706,6 +787,7 @@
                 </div>
                 <div class="recall-card-title">${esc(item.title)}</div>
                 <div><span class="mfr-badge">${esc(item.manufacturer || "Not specified")}</span></div>
+                ${retailersHtml}
                 <div class="recall-card-reason">${esc(reasonShort)}</div>
                 <div class="trigger-row">${triggersHtml}</div>
               </div>
@@ -748,6 +830,7 @@
       <div><strong>Jurisdiction:</strong> ${esc(item.jurisdiction)}</div>
       <div><strong>Region:</strong> ${esc(item.region || "Global")}</div>
       <div><strong>Category:</strong> ${esc(item.category)}</div>
+      <div><strong>Retailers:</strong> ${esc(item._retailerStr || "Not specified")}</div>
     `;
     el.drawerReason.textContent = item.ban_reason || item.hazard_type || "No detailed reason provided.";
     const idParts = [];
@@ -755,8 +838,8 @@
     if (item.batch_or_model) idParts.push(item.batch_or_model);
     el.drawerIdentifiers.textContent = idParts.length ? idParts.join(" | ") : "No GTIN / batch / model code provided in source record.";
     const soldParts = [];
-    if ((item.channels || []).length) soldParts.push(`Channels: ${item.channels.join(", ")}`);
-    if (item.sold_at) soldParts.push(item.sold_at);
+    if ((item._retailers || []).length) soldParts.push(`Retailers: ${item._retailers.join(", ")}`);
+    else if (item.sold_at) soldParts.push(item.sold_at);
     el.drawerSoldAt.textContent = soldParts.length ? soldParts.join(" — ") : "Not specified in source notice.";
     el.drawerRemedy.textContent = item.remedy_contact || item.action_taken || "Check official recall notice for refund/return instructions.";
     el.drawerAction.textContent = item.action_taken || item.lag_or_effective_date || "Official notice published on agency portal.";
@@ -778,8 +861,8 @@
     const sample = state.filtered.slice(0, 25);
     const cols = [
       "severity_score", "source", "record_id", "published_date", "region", "jurisdiction",
-      "manufacturer", "origin_country", "category", "barcodes", "batch_or_model",
-      "channels", "ban_reason", "remedy_contact", "title", "image_urls", "url",
+      "manufacturer", "origin_country", "channels", "sold_at", "category", "barcodes",
+      "batch_or_model", "ban_reason", "remedy_contact", "title", "image_urls", "url",
     ];
     const escapeCsv = (v) => `"${String(Array.isArray(v) ? v.join(" | ") : v ?? "").replace(/"/g, '""')}"`;
     const lines = [cols.join(",")];
@@ -1035,6 +1118,178 @@
         openDrawerByIndex(state.selectedIndex + 1);
       }
     });
+
+    el.subRegionPills?.addEventListener("click", (e) => {
+      const btn = e.target.closest(".sub-pill[data-sub-region]");
+      if (!btn) return;
+      const val = btn.dataset.subRegion;
+      if (state.subRegions.has(val)) state.subRegions.delete(val);
+      else state.subRegions.add(val);
+      renderSubBuilder();
+    });
+
+    el.subCategoryPills?.addEventListener("click", (e) => {
+      const btn = e.target.closest(".sub-pill[data-sub-cat]");
+      if (!btn) return;
+      const val = btn.dataset.subCat;
+      if (state.subCategories.has(val)) state.subCategories.delete(val);
+      else state.subCategories.add(val);
+      renderSubBuilder();
+    });
+
+    el.subRegionsClear?.addEventListener("click", () => {
+      state.subRegions.clear();
+      renderSubBuilder();
+    });
+
+    el.subCategoriesClear?.addEventListener("click", () => {
+      state.subCategories.clear();
+      renderSubBuilder();
+    });
+
+    el.subDelivery?.addEventListener("change", (e) => {
+      state.subDelivery = e.target.value;
+      renderSubBuilder();
+    });
+
+    el.subMinScore?.addEventListener("change", (e) => {
+      state.subMinScore = Number(e.target.value || 0);
+      renderSubBuilder();
+    });
+
+    el.subKeyword?.addEventListener("input", (e) => {
+      state.subKeyword = e.target.value;
+      renderSubBuilder();
+    });
+
+    el.subPreviewBtn?.addEventListener("click", () => {
+      state.region = state.subRegions.size === 1 ? [...state.subRegions][0] : "ALL";
+      state.minScore = state.subMinScore;
+      if (state.subKeyword.trim()) {
+        state.query = state.subKeyword.trim();
+      } else if (state.subCategories.size === 1) {
+        state.query = [...state.subCategories][0];
+      } else {
+        state.query = "";
+      }
+      el.searchInput.value = state.query;
+      syncFilterControlsFromState();
+      applyFilters();
+      el.tableFrame?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+
+    el.subCopyBtn?.addEventListener("click", () => {
+      const cfg = buildSubConfig();
+      navigator.clipboard?.writeText(JSON.stringify(cfg, null, 2));
+      el.subCopyBtn.textContent = "Copied Config JSON ✓";
+      setTimeout(() => {
+        el.subCopyBtn.textContent = "Copy Alert Routing JSON Config";
+      }, 1500);
+    });
+  }
+
+  const SUB_REGION_OPTIONS = [
+    "Europe",
+    "North America",
+    "Latin America",
+    "Asia-Pacific",
+    "US",
+    "Canada",
+    "Mexico",
+    "Brazil",
+    "Switzerland",
+    "UK",
+    "France",
+    "EU (Germany)",
+    "Indonesia",
+    "Japan",
+    "China",
+    "Serbia",
+  ];
+
+  const SUB_CATEGORY_OPTIONS = [
+    { key: "toys", label: "Toys" },
+    { key: "cosmetics", label: "Cosmetics" },
+    { key: "electrical", label: "Electrical & Battery" },
+    { key: "food", label: "Food & Allergens" },
+    { key: "motor vehicles", label: "Vehicles & Auto" },
+    { key: "clothing", label: "Clothing & Textiles" },
+    { key: "pharma", label: "Health & Pharma" },
+    { key: "cadmium", label: "Cadmium / Lead / PFAS" },
+    { key: "export", label: "Export / Sanctions" },
+  ];
+
+  function matchesSubCategory(a, catKey) {
+    const catLow = `${a.category || ""} ${a.hazard_type || ""} ${(a.triggers || []).join(" ")} ${a.title || ""}`.toLowerCase();
+    if (catKey === "food") return /\b(food|alimen|lait|milk|salmonella|listeria|meat|poultry|allergen)\b/i.test(catLow);
+    if (catKey === "electrical") return /\b(electrical|appliance|lithium|battery|charger|overheat)\b/i.test(catLow);
+    if (catKey === "pharma") return /\b(pharma|drug|medic|sanitar|device|cecm|anmat|agemed|drap)\b/i.test(catLow);
+    if (catKey === "cadmium") return /\b(cadmium|lead|phthalate|pfas|chemical)\b/i.test(catLow);
+    return catLow.includes(catKey);
+  }
+
+  function getSubMatches() {
+    const kw = state.subKeyword.trim().toLowerCase();
+    return state.alerts.filter((a) => {
+      if (a.severity_score < state.subMinScore) return false;
+      if (state.subRegions.size > 0) {
+        const regOk = [...state.subRegions].some((r) => alertMatchesRegion(a, r));
+        if (!regOk) return false;
+      }
+      if (state.subCategories.size > 0) {
+        const catOk = [...state.subCategories].some((c) => matchesSubCategory(a, c));
+        if (!catOk) return false;
+      }
+      if (kw && !a._hay.includes(kw)) return false;
+      return true;
+    });
+  }
+
+  function buildSubConfig() {
+    const matches = getSubMatches();
+    return {
+      plan: "BANWATCH Pro Custom Alert Stream ($49/mo USDC)",
+      delivery_channel: state.subDelivery,
+      min_severity_score: state.subMinScore,
+      regions: state.subRegions.size ? [...state.subRegions] : ["ALL"],
+      categories: state.subCategories.size ? [...state.subCategories] : ["ALL"],
+      keyword_filter: state.subKeyword.trim() || null,
+      matched_snapshot_count: matches.length,
+    };
+  }
+
+  function renderSubBuilder() {
+    if (!el.subRegionPills || !el.subCategoryPills) return;
+    el.subRegionPills.innerHTML = SUB_REGION_OPTIONS.map((reg) => {
+      const active = state.subRegions.has(reg);
+      return `<button class="sub-pill ${active ? "active" : ""}" data-sub-region="${esc(reg)}" type="button" aria-pressed="${active}">${esc(reg)}</button>`;
+    }).join("");
+
+    el.subCategoryPills.innerHTML = SUB_CATEGORY_OPTIONS.map((cat) => {
+      const active = state.subCategories.has(cat.key);
+      return `<button class="sub-pill ${active ? "active" : ""}" data-sub-cat="${esc(cat.key)}" type="button" aria-pressed="${active}">${esc(cat.label)}</button>`;
+    }).join("");
+
+    const matches = getSubMatches();
+    const dayMs = 86400000;
+    const recent30 = matches.filter((a) => a._ms && (state.refMaxMs - a._ms) / dayMs <= 30).length;
+    const wkEst = Math.max(recent30 ? 1 : 0, Math.round(recent30 / 4.3));
+    el.subMatchCount.textContent = `${matches.length.toLocaleString()} matching alerts`;
+    el.subMatchMeta.textContent = `Est. ~${wkEst}/week · Delivery: ${state.subDelivery} · Score ≥ ${state.subMinScore}`;
+
+    const cfg = buildSubConfig();
+    const shortMsg = encodeURIComponent(
+      `BanWatch Alert Stream (${cfg.delivery_channel}): Regions=${cfg.regions.join(",")} | Cats=${cfg.categories.join(",")}`
+    );
+    if (el.subPayBtn) {
+      el.subPayBtn.href = `solana:525hN1VmyjSgffaMMFtYTwcCvHLNYxYvRHiWdFwvMUf5?amount=49&spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v&label=BANWATCH&message=${shortMsg}`;
+    }
+    if (el.subEmailBtn) {
+      const body = encodeURIComponent(
+        `Hello Kirill,\n\nPlease activate my BANWATCH Pro Alert Subscription:\n\n${JSON.stringify(cfg, null, 2)}\n\nUSDC TXID (Solana/Base): `
+      );
+      el.subEmailBtn.href = `mailto:srbrkirill@gmail.com?subject=${encodeURIComponent("BANWATCH Pro Alert Subscription Setup")}&body=${body}`;
+    }
   }
 
   function loadFallbackFeedJs() {
@@ -1084,6 +1339,7 @@
     renderWatchlist();
     renderEarlyLag();
     renderAnalytics();
+    renderSubBuilder();
     bindEvents();
     applyFilters();
   }

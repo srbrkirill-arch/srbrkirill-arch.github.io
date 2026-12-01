@@ -42,7 +42,13 @@
   };
 
   const WATCHLIST_KEY = "banwatch_watchlist_v1";
+  const WATCHLIST_V2_KEY = "banwatch_watchlist_v2";
+  const SAVED_KEY = "banwatch_saved_v1";
+  const SCAN_HISTORY_KEY = "banwatch_scans_v1";
+  const PRO_MODE_KEY = "banwatch_pro_preview_v1";
+  const MARKET_KEY = "banwatch_market_v1";
   const VIEW_KEY = "banwatch_view_mode_v1";
+  const FREE_WATCHLIST_LIMIT = 5;
 
   function loadStorage(key, fallback) {
     try {
@@ -59,6 +65,24 @@
     } catch (_) {}
   }
 
+  function loadInitialWatchlist() {
+    const v2 = loadStorage(WATCHLIST_V2_KEY, null);
+    if (Array.isArray(v2)) {
+      return v2.filter((item) => item && item.value).slice(0, 50);
+    }
+    const v1 = loadStorage(WATCHLIST_KEY, null);
+    if (Array.isArray(v1)) {
+      return v1.filter(Boolean).slice(0, 12).map((kw) => ({ type: "keyword", value: String(kw) }));
+    }
+    return [
+      { type: "brand", value: "Amazon" },
+      { type: "keyword", value: "lithium" },
+      { type: "keyword", value: "cadmium" },
+    ];
+  }
+
+  const savedMarket = loadStorage(MARKET_KEY, {}) || {};
+
   const state = {
     alerts: [],
     analytics: {},
@@ -74,11 +98,17 @@
     photosOnly: false,
     barcodesOnly: false,
     watchlistOnly: false,
+    savedOnly: false,
+    proPreview: Boolean(loadStorage(PRO_MODE_KEY, false)),
+    marketMode: savedMarket.mode === "home" ? "home" : "all",
+    homeMarket: savedMarket.home || "Europe",
+    travelPass: savedMarket.travelPass || "",
+    travelUntilMs: Number(savedMarket.travelUntilMs || 0),
+    savedIds: new Set(Array.isArray(loadStorage(SAVED_KEY, [])) ? loadStorage(SAVED_KEY, []) : []),
+    scanHistory: Array.isArray(loadStorage(SCAN_HISTORY_KEY, [])) ? loadStorage(SCAN_HISTORY_KEY, []) : [],
     spikeRegion: "ALL",
     spikeDir: "ALL",
-    watchlist: Array.isArray(loadStorage(WATCHLIST_KEY, null))
-      ? loadStorage(WATCHLIST_KEY, []).filter(Boolean).slice(0, 12)
-      : ["Amazon", "lithium", "cadmium"],
+    watchlist: loadInitialWatchlist(),
     viewMode: loadStorage(VIEW_KEY, "table") === "cards" ? "cards" : "table",
     sortField: "score",
     sortDir: "desc",
@@ -89,9 +119,17 @@
     selected: null,
     subRegions: new Set(),
     subCategories: new Set(),
+    subSources: new Set(),
+    subQuietDays: new Set(),
     subDelivery: "Telegram Bot",
+    subBatching: "instant",
+    subQuietStart: "22:00",
+    subQuietEnd: "07:00",
     subMinScore: 70,
     subKeyword: "",
+    bulkMatches: [],
+    posterAlert: null,
+    pendingRecordId: "",
   };
 
   const el = {
@@ -107,9 +145,14 @@
     kpiVelocityDelta: document.getElementById("kpi-velocity-delta"),
     velocitySparkline: document.getElementById("velocity-sparkline"),
     searchInput: document.getElementById("search-input"),
+    openScannerBtn: document.getElementById("open-scanner-btn"),
+    watchlistTypeSelect: document.getElementById("watchlist-type-select"),
     addWatchlistBtn: document.getElementById("add-watchlist-btn"),
+    watchlistTierBadge: document.getElementById("watchlist-tier-badge"),
+    toggleProModeBtn: document.getElementById("toggle-pro-mode-btn"),
     watchlistPills: document.getElementById("watchlist-pills"),
     watchlistMatchCount: document.getElementById("watchlist-match-count"),
+    savedCount: document.getElementById("saved-count"),
     clearSearch: document.getElementById("clear-search"),
     sourceTabs: document.getElementById("source-tabs"),
     spikeRegionFilter: document.getElementById("spike-region-filter"),
@@ -118,6 +161,11 @@
     channelBars: document.getElementById("channel-bars"),
     clusterBars: document.getElementById("cluster-bars"),
     earlyLagList: document.getElementById("early-lag-list"),
+    marketModeAll: document.getElementById("market-mode-all"),
+    marketModeHome: document.getElementById("market-mode-home"),
+    homeMarketSelect: document.getElementById("home-market-select"),
+    travelPassSelect: document.getElementById("travel-pass-select"),
+    travelPassStatus: document.getElementById("travel-pass-status"),
     viewTableBtn: document.getElementById("view-table-btn"),
     viewCardsBtn: document.getElementById("view-cards-btn"),
     regionFilter: document.getElementById("region-filter"),
@@ -129,6 +177,7 @@
     photoOnlyFilter: document.getElementById("photo-only-filter"),
     barcodeOnlyFilter: document.getElementById("barcode-only-filter"),
     watchlistOnlyFilter: document.getElementById("watchlist-only-filter"),
+    savedOnlyFilter: document.getElementById("saved-only-filter"),
     shareViewBtn: document.getElementById("share-view-btn"),
     tableFrame: document.getElementById("table-frame"),
     feedTbody: document.getElementById("feed-tbody"),
@@ -152,12 +201,64 @@
     drawerAction: document.getElementById("drawer-action"),
     drawerTriggers: document.getElementById("drawer-triggers"),
     drawerLink: document.getElementById("drawer-link"),
+    drawerSaveBtn: document.getElementById("drawer-save-btn"),
+    drawerPrintBtn: document.getElementById("drawer-print-btn"),
+    drawerShareBtn: document.getElementById("drawer-share-btn"),
     drawerCopy: document.getElementById("drawer-copy"),
+    scannerBackdrop: document.getElementById("scanner-backdrop"),
+    scannerClose: document.getElementById("scanner-close"),
+    scannerCodeInput: document.getElementById("scanner-code-input"),
+    scannerLookupBtn: document.getElementById("scanner-lookup-btn"),
+    scannerCamBtn: document.getElementById("scanner-cam-btn"),
+    scannerStopBtn: document.getElementById("scanner-stop-btn"),
+    scannerFileInput: document.getElementById("scanner-file-input"),
+    scannerWatchBtn: document.getElementById("scanner-watch-btn"),
+    scannerVideoWrap: document.getElementById("scanner-video-wrap"),
+    scannerVideo: document.getElementById("scanner-video"),
+    scannerStatus: document.getElementById("scanner-status"),
+    scannerResult: document.getElementById("scanner-result"),
+    scannerClearHistory: document.getElementById("scanner-clear-history"),
+    scannerHistoryList: document.getElementById("scanner-history-list"),
+    powerToolTabs: document.getElementById("power-tool-tabs"),
+    bulkInput: document.getElementById("bulk-input"),
+    bulkRunBtn: document.getElementById("bulk-run-btn"),
+    bulkFileInput: document.getElementById("bulk-file-input"),
+    bulkSampleBtn: document.getElementById("bulk-sample-btn"),
+    bulkExportBtn: document.getElementById("bulk-export-btn"),
+    bulkSummary: document.getElementById("bulk-summary"),
+    bulkResults: document.getElementById("bulk-results"),
+    riskOrigin: document.getElementById("risk-origin"),
+    riskChannel: document.getElementById("risk-channel"),
+    riskCategory: document.getElementById("risk-category"),
+    riskCalcBtn: document.getElementById("risk-calc-btn"),
+    riskFilterBtn: document.getElementById("risk-filter-btn"),
+    riskOutput: document.getElementById("risk-output"),
+    ingInput: document.getElementById("ing-input"),
+    ingCheckBtn: document.getElementById("ing-check-btn"),
+    ingSampleBtn: document.getElementById("ing-sample-btn"),
+    ingOutput: document.getElementById("ing-output"),
+    posterUseTopBtn: document.getElementById("poster-use-top-btn"),
+    posterPrintBtn: document.getElementById("poster-print-btn"),
+    posterStatus: document.getElementById("poster-status"),
+    posterPreview: document.getElementById("poster-preview"),
+    printSheetRoot: document.getElementById("print-sheet-root"),
+    webhookFormat: document.getElementById("webhook-format"),
+    webhookCopyUrlBtn: document.getElementById("webhook-copy-url-btn"),
+    webhookRefreshBtn: document.getElementById("webhook-refresh-btn"),
+    webhookCopyPayloadBtn: document.getElementById("webhook-copy-payload-btn"),
+    webhookPreviewCode: document.getElementById("webhook-preview-code"),
+    guidesGrid: document.getElementById("guides-grid"),
     subRegionPills: document.getElementById("sub-region-pills"),
     subCategoryPills: document.getElementById("sub-category-pills"),
+    subSourcePills: document.getElementById("sub-source-pills"),
     subRegionsClear: document.getElementById("sub-regions-clear"),
     subCategoriesClear: document.getElementById("sub-categories-clear"),
+    subSourcesClear: document.getElementById("sub-sources-clear"),
     subDelivery: document.getElementById("sub-delivery"),
+    subBatching: document.getElementById("sub-batching"),
+    subQuietStart: document.getElementById("sub-quiet-start"),
+    subQuietEnd: document.getElementById("sub-quiet-end"),
+    subQuietDays: document.getElementById("sub-quiet-days"),
     subMinScore: document.getElementById("sub-min-score"),
     subKeyword: document.getElementById("sub-keyword"),
     subMatchCount: document.getElementById("sub-match-count"),
@@ -252,14 +353,118 @@
     return prepared;
   }
 
+  const VIN_WMI_MAP = {
+    "1HG": "Honda", "JHM": "Honda", "2HG": "Honda",
+    "1FA": "Ford", "1FT": "Ford", "3FA": "Ford",
+    "1G1": "Chevrolet", "1GC": "Chevrolet",
+    "5YJ": "Tesla", "7SA": "Tesla", "LRW": "Tesla", "XP7": "Tesla",
+    "WBA": "BMW", "WBS": "BMW", "WBY": "BMW",
+    "WDB": "Mercedes-Benz", "WDD": "Mercedes-Benz", "W1K": "Mercedes-Benz",
+    "WAU": "Audi", "WVW": "Volkswagen", "3VW": "Volkswagen",
+    "JT2": "Toyota", "JTD": "Toyota", "4T1": "Toyota", "5TD": "Toyota",
+    "KMH": "Hyundai", "KNA": "Kia", "YV1": "Volvo", "VF1": "Renault", "VF3": "Peugeot",
+  };
+
+  function resolveVinQuery(vin) {
+    const clean = String(vin || "").trim().toUpperCase();
+    const prefix = clean.slice(0, 3);
+    const make = VIN_WMI_MAP[prefix] || "";
+    return { clean, make };
+  }
+
+  function matchesWatchlistItem(a, item) {
+    const val = String(item?.value || "").trim().toLowerCase();
+    if (!val) return false;
+    if (item.type === "brand") {
+      return String(a.manufacturer || "").toLowerCase().includes(val) || a._hay.includes(val);
+    }
+    if (item.type === "vin") {
+      const { clean, make } = resolveVinQuery(val);
+      if (a._hay.includes(val)) return true;
+      if (make && a._hay.includes(make.toLowerCase()) && /\b(vehicle|car|suv|truck|motorcycle|tire|airbag|brake|tc|nhtsa|dvsa)\b/i.test(a._hay)) {
+        return true;
+      }
+      return clean.length >= 6 && a._hay.includes(clean.toLowerCase());
+    }
+    return a._hay.includes(val);
+  }
+
   function matchesWatchlist(a) {
     if (!state.watchlist.length) return false;
-    return state.watchlist.some((kw) => a._hay.includes(kw.toLowerCase()));
+    return state.watchlist.some((item) => matchesWatchlistItem(a, item));
+  }
+
+  function getUsedWatchSlots() {
+    return state.watchlist.length + state.savedIds.size;
+  }
+
+  function addWatchlistItem(type, rawValue) {
+    const val = String(rawValue || "").trim();
+    if (!val) return false;
+    if (state.watchlist.some((w) => w.type === type && w.value.toLowerCase() === val.toLowerCase())) {
+      return true;
+    }
+    if (!state.proPreview && getUsedWatchSlots() >= FREE_WATCHLIST_LIMIT) {
+      alert(`Free Watchlist limit reached (${FREE_WATCHLIST_LIMIT} total across Brand / Keyword / VIN / Saved Recalls). Remove an item or click "Unlock Pro Preview" for Unlimited tracking.`);
+      return false;
+    }
+    state.watchlist = [{ type, value: type === "vin" ? val.toUpperCase() : val }, ...state.watchlist];
+    saveStorage(WATCHLIST_V2_KEY, state.watchlist);
+    renderWatchlist();
+    applyFilters();
+    return true;
+  }
+
+  function toggleSavedRecall(recordId) {
+    if (!recordId) return;
+    if (state.savedIds.has(recordId)) {
+      state.savedIds.delete(recordId);
+    } else {
+      if (!state.proPreview && getUsedWatchSlots() >= FREE_WATCHLIST_LIMIT) {
+        alert(`Free Watchlist limit (${FREE_WATCHLIST_LIMIT} total slots shared with Saved Recalls) reached. Click "Unlock Pro Preview" for unlimited Saved Recalls.`);
+        return;
+      }
+      state.savedIds.add(recordId);
+    }
+    saveStorage(SAVED_KEY, [...state.savedIds]);
+    renderWatchlist();
+    if (state.selected && state.selected.record_id === recordId && el.drawerSaveBtn) {
+      el.drawerSaveBtn.textContent = state.savedIds.has(recordId) ? "★ Saved Recall" : "☆ Save Recall";
+    }
+    applyFilters();
   }
 
   function alertMatchesRegion(a, regionKey) {
     if (!regionKey || regionKey === "ALL") return true;
+    if (regionKey === "Europe") return a.region === "Europe" || String(a.jurisdiction || "").startsWith("EU");
     return a.region === regionKey || a.jurisdiction === regionKey;
+  }
+
+  function alertMatchesMarketScope(a) {
+    if (state.proPreview || state.marketMode === "all") return true;
+    if (alertMatchesRegion(a, state.homeMarket)) return true;
+    if (state.travelPass && state.travelUntilMs > Date.now() && alertMatchesRegion(a, state.travelPass)) {
+      return true;
+    }
+    return false;
+  }
+
+  function renderMarketControls() {
+    const isHome = !state.proPreview && state.marketMode === "home";
+    el.marketModeAll?.classList.toggle("active", !isHome);
+    el.marketModeHome?.classList.toggle("active", isHome);
+    if (el.homeMarketSelect) el.homeMarketSelect.value = state.homeMarket;
+    if (el.travelPassSelect) el.travelPassSelect.value = state.travelPass;
+    if (el.travelPassStatus) {
+      if (!isHome) {
+        el.travelPassStatus.textContent = "ALL 89 JURISDICTIONS ACTIVE";
+      } else if (state.travelPass && state.travelUntilMs > Date.now()) {
+        const daysLeft = Math.max(1, Math.ceil((state.travelUntilMs - Date.now()) / 86400000));
+        el.travelPassStatus.textContent = `HOME: ${state.homeMarket.toUpperCase()} + ✈ ${state.travelPass.toUpperCase()} (${daysLeft}D LEFT)`;
+      } else {
+        el.travelPassStatus.textContent = `HOME MARKET ONLY: ${state.homeMarket.toUpperCase()}`;
+      }
+    }
   }
 
   function syncUrlState() {
@@ -276,7 +481,9 @@
       if (state.photosOnly) params.set("photos", "1");
       if (state.barcodesOnly) params.set("gtin", "1");
       if (state.watchlistOnly) params.set("wl", "1");
+      if (state.savedOnly) params.set("saved", "1");
       if (state.viewMode !== "table") params.set("view", state.viewMode);
+      if (state.selected?.record_id) params.set("record", state.selected.record_id);
       const qs = params.toString();
       const target = qs ? `${location.pathname}?${qs}` : location.pathname;
       history.replaceState(null, "", target);
@@ -300,9 +507,11 @@
       if (params.get("photos") === "1") state.photosOnly = true;
       if (params.get("gtin") === "1") state.barcodesOnly = true;
       if (params.get("wl") === "1") state.watchlistOnly = true;
+      if (params.get("saved") === "1") state.savedOnly = true;
       if (params.get("view") === "cards" || params.get("view") === "table") {
         state.viewMode = params.get("view");
       }
+      if (params.has("record")) state.pendingRecordId = params.get("record") || "";
     } catch (_) {}
   }
 
@@ -316,6 +525,7 @@
     el.photoOnlyFilter.checked = state.photosOnly;
     el.barcodeOnlyFilter.checked = state.barcodesOnly;
     el.watchlistOnlyFilter.checked = state.watchlistOnly;
+    if (el.savedOnlyFilter) el.savedOnlyFilter.checked = state.savedOnly;
     el.viewTableBtn.classList.toggle("active", state.viewMode === "table");
     el.viewCardsBtn.classList.toggle("active", state.viewMode === "cards");
   }
@@ -323,18 +533,32 @@
   function renderWatchlist() {
     const matchCount = state.alerts.filter(matchesWatchlist).length;
     el.watchlistMatchCount.textContent = String(matchCount);
+    if (el.savedCount) el.savedCount.textContent = String(state.savedIds.size);
+
+    const used = getUsedWatchSlots();
+    if (el.watchlistTierBadge) {
+      el.watchlistTierBadge.textContent = state.proPreview
+        ? `PRO UNLIMITED (${used})`
+        : `FREE ${used}/${FREE_WATCHLIST_LIMIT}`;
+      el.watchlistTierBadge.classList.toggle("pro", state.proPreview);
+    }
+    if (el.toggleProModeBtn) {
+      el.toggleProModeBtn.textContent = state.proPreview ? "Pro Preview ON ✓" : "Unlock Pro Preview";
+    }
+
     if (!state.watchlist.length) {
-      el.watchlistPills.innerHTML = `<span class="record-sub">Empty — type keyword above and click + Watchlist</span>`;
+      el.watchlistPills.innerHTML = `<span class="record-sub">Empty — select Brand / Keyword / VIN above and click + Watchlist</span>`;
       return;
     }
     el.watchlistPills.innerHTML = state.watchlist
-      .map(
-        (kw, idx) => `
-        <span class="watch-pill" data-kw="${esc(kw)}" title="Click to search ${esc(kw)}">
-          <span>${esc(kw)}</span>
-          <button type="button" data-del-idx="${idx}" aria-label="Remove ${esc(kw)}">✕</button>
-        </span>`
-      )
+      .map((item, idx) => {
+        const tag = (item.type || "keyword").toUpperCase();
+        return `
+        <span class="watch-pill" data-kw="${esc(item.value)}" data-wtype="${esc(item.type || "keyword")}" title="Track ${tag}: ${esc(item.value)}">
+          <span><em>${esc(tag)}</em> · ${esc(item.value)}</span>
+          <button type="button" data-del-idx="${idx}" aria-label="Remove ${esc(item.value)}">✕</button>
+        </span>`;
+      })
       .join("");
   }
 
@@ -395,6 +619,7 @@
         opt.value = ch;
         opt.textContent = `${ch} (${count})`;
         el.channelFilter.appendChild(opt);
+        if (el.riskChannel) el.riskChannel.appendChild(opt.cloneNode(true));
       });
 
     [...mfrCounts.entries()]
@@ -411,6 +636,7 @@
       opt.value = origin;
       opt.textContent = origin;
       el.originFilter.appendChild(opt);
+      if (el.riskOrigin) el.riskOrigin.appendChild(opt.cloneNode(true));
     });
 
     [...triggersSet].sort().forEach((trig) => {
@@ -666,8 +892,13 @@
 
   function applyFilters() {
     state.visibleLimit = 150;
-    const q = state.query.trim().toLowerCase();
+    const rawQ = state.query.trim();
+    const q = rawQ.toLowerCase();
+    const isVin17 = /^[A-HJ-NPR-Z0-9]{17}$/i.test(rawQ);
+    const vinInfo = isVin17 ? resolveVinQuery(rawQ) : null;
+
     state.filtered = state.alerts.filter((a) => {
+      if (!alertMatchesMarketScope(a)) return false;
       if (state.source !== "ALL" && a.source !== state.source) return false;
       if (!alertMatchesRegion(a, state.region)) return false;
       if (state.channel !== "ALL" && !(a._retailers || []).includes(state.channel) && !(a.channels || []).includes(state.channel)) return false;
@@ -678,7 +909,16 @@
       if (state.photosOnly && !(a.image_urls && a.image_urls.length > 0)) return false;
       if (state.barcodesOnly && !(a.barcodes && a.barcodes.length > 0)) return false;
       if (state.watchlistOnly && !matchesWatchlist(a)) return false;
-      if (q && !a._hay.includes(q)) return false;
+      if (state.savedOnly && !state.savedIds.has(a.record_id)) return false;
+      if (q) {
+        if (vinInfo && vinInfo.make) {
+          const hitExact = a._hay.includes(q);
+          const hitMake = a._hay.includes(vinInfo.make.toLowerCase()) && /\b(vehicle|car|suv|truck|motorcycle|tire|airbag|brake|tc|nhtsa|dvsa)\b/i.test(a._hay);
+          if (!hitExact && !hitMake) return false;
+        } else if (!a._hay.includes(q)) {
+          return false;
+        }
+      }
       return true;
     });
     sortFiltered();
@@ -735,12 +975,14 @@
           const triggersHtml = (item.triggers || []).slice(0, 4).map((t) => `<span class="trig-tag">${esc(t)}</span>`).join("");
           const codeHtml = (item.barcodes || []).slice(0, 2).map((c) => `<span class="gtin-badge">${c.startsWith("B0") ? "ASIN" : "GTIN"} ${esc(c)}</span>`).join("");
           const retailersHtml = renderRetailersBadges(item, 3);
+          const isSaved = state.savedIds.has(item.record_id);
+          const saveBtn = `<button type="button" class="row-save-btn ${isSaved ? "saved" : ""}" data-save-id="${esc(item.record_id)}" title="Save recall to Watchlist">${isSaved ? "★" : "☆"}</button>`;
           const reasonShort = (item.ban_reason || item.hazard_type || "").slice(0, 145);
           const reasonSuffix = (item.ban_reason || "").length > 145 ? "…" : "";
           return `
             <tr data-idx="${idx}">
               <td>${photoHtml}</td>
-              <td><span class="score-badge ${scoreClass(item.severity_score)}">${item.severity_score}</span></td>
+              <td><span class="score-badge ${scoreClass(item.severity_score)}">${item.severity_score}</span>${saveBtn}</td>
               <td>
                 <span class="source-tag">${esc(item.source)}</span>
                 <div class="record-sub">${esc(item.jurisdiction)}</div>
@@ -771,13 +1013,17 @@
           const retailersHtml = (item._retailers || []).length
             ? `<div class="card-retailers"><span>Retailers:</span>${renderRetailersBadges(item, 3)}</div>`
             : "";
+          const isSaved = state.savedIds.has(item.record_id);
           return `
             <article class="recall-card" data-idx="${idx}">
               <div class="recall-card-media">
                 ${mediaHtml}
                 <div class="recall-card-badges">
                   <span class="jur-pill">${esc(item.jurisdiction)}</span>
-                  <span class="score-badge ${scoreClass(item.severity_score)}">${item.severity_score}</span>
+                  <span>
+                    <span class="score-badge ${scoreClass(item.severity_score)}">${item.severity_score}</span>
+                    <button type="button" class="row-save-btn ${isSaved ? "saved" : ""}" data-save-id="${esc(item.record_id)}" title="Save recall">${isSaved ? "★" : "☆"}</button>
+                  </span>
                 </div>
               </div>
               <div class="recall-card-body">
@@ -847,14 +1093,22 @@
       ? item.triggers.map((t) => `<span class="trig-tag">${esc(t)}</span>`).join("")
       : `<span class="record-sub">No normalized chemical/hazard tag extracted</span>`;
     el.drawerLink.href = item.url || "#";
+    if (el.drawerSaveBtn) {
+      el.drawerSaveBtn.textContent = state.savedIds.has(item.record_id) ? "★ Saved Recall" : "☆ Save Recall";
+    }
+    state.posterAlert = item;
+    renderPoster(item);
     el.drawerBackdrop.classList.remove("hidden");
     el.drawerBackdrop.setAttribute("aria-hidden", "false");
+    syncUrlState();
   }
 
   function closeDrawer() {
     el.drawerBackdrop.classList.add("hidden");
     el.drawerBackdrop.setAttribute("aria-hidden", "true");
     state.selectedIndex = -1;
+    state.selected = null;
+    syncUrlState();
   }
 
   function exportFilteredCsv() {
@@ -887,21 +1141,25 @@
     });
 
     el.addWatchlistBtn.addEventListener("click", () => {
-      const kw = state.query.trim();
+      const kw = el.searchInput.value.trim();
       if (!kw) return;
-      if (!state.watchlist.some((w) => w.toLowerCase() === kw.toLowerCase())) {
-        state.watchlist = [kw, ...state.watchlist].slice(0, 12);
-        saveStorage(WATCHLIST_KEY, state.watchlist);
-        renderWatchlist();
-        applyFilters();
-      }
+      const wType = el.watchlistTypeSelect?.value || "keyword";
+      addWatchlistItem(wType, kw);
+    });
+
+    el.toggleProModeBtn?.addEventListener("click", () => {
+      state.proPreview = !state.proPreview;
+      saveStorage(PRO_MODE_KEY, state.proPreview);
+      renderMarketControls();
+      renderWatchlist();
+      applyFilters();
     });
 
     el.watchlistPills.addEventListener("click", (e) => {
       const delBtn = e.target.closest("button[data-del-idx]");
       if (delBtn) {
         state.watchlist.splice(Number(delBtn.dataset.delIdx), 1);
-        saveStorage(WATCHLIST_KEY, state.watchlist);
+        saveStorage(WATCHLIST_V2_KEY, state.watchlist);
         renderWatchlist();
         applyFilters();
         return;
@@ -926,6 +1184,7 @@
       state.photosOnly = false;
       state.barcodesOnly = false;
       state.watchlistOnly = false;
+      state.savedOnly = false;
       el.searchInput.value = "";
       syncFilterControlsFromState();
       renderAnalytics();
@@ -1042,6 +1301,45 @@
       state.watchlistOnly = e.target.checked;
       applyFilters();
     });
+    el.savedOnlyFilter?.addEventListener("change", (e) => {
+      state.savedOnly = e.target.checked;
+      applyFilters();
+    });
+
+    const persistMarket = () => {
+      saveStorage(MARKET_KEY, {
+        mode: state.marketMode,
+        home: state.homeMarket,
+        travelPass: state.travelPass,
+        travelUntilMs: state.travelUntilMs,
+      });
+      renderMarketControls();
+      applyFilters();
+    };
+    el.marketModeAll?.addEventListener("click", () => {
+      state.marketMode = "all";
+      persistMarket();
+    });
+    el.marketModeHome?.addEventListener("click", () => {
+      state.marketMode = "home";
+      if (state.proPreview) {
+        state.proPreview = false;
+        saveStorage(PRO_MODE_KEY, false);
+        renderWatchlist();
+      }
+      persistMarket();
+    });
+    el.homeMarketSelect?.addEventListener("change", (e) => {
+      state.homeMarket = e.target.value;
+      state.marketMode = "home";
+      persistMarket();
+    });
+    el.travelPassSelect?.addEventListener("change", (e) => {
+      state.travelPass = e.target.value;
+      state.travelUntilMs = state.travelPass ? Date.now() + 14 * 86400000 : 0;
+      if (state.travelPass) state.marketMode = "home";
+      persistMarket();
+    });
 
     el.shareViewBtn.addEventListener("click", () => {
       navigator.clipboard?.writeText(location.href);
@@ -1074,11 +1372,23 @@
     });
 
     el.feedTbody.addEventListener("click", (e) => {
+      const saveBtn = e.target.closest(".row-save-btn[data-save-id]");
+      if (saveBtn) {
+        e.stopPropagation();
+        toggleSavedRecall(saveBtn.dataset.saveId);
+        return;
+      }
       const tr = e.target.closest("tr[data-idx]");
       if (tr) openDrawerByIndex(Number(tr.dataset.idx));
     });
 
     el.cardsGrid.addEventListener("click", (e) => {
+      const saveBtn = e.target.closest(".row-save-btn[data-save-id]");
+      if (saveBtn) {
+        e.stopPropagation();
+        toggleSavedRecall(saveBtn.dataset.saveId);
+        return;
+      }
       const card = e.target.closest(".recall-card[data-idx]");
       if (card) openDrawerByIndex(Number(card.dataset.idx));
     });
@@ -1095,6 +1405,23 @@
     el.drawerBackdrop.addEventListener("click", (e) => {
       if (e.target === el.drawerBackdrop) closeDrawer();
     });
+    el.drawerSaveBtn?.addEventListener("click", () => {
+      if (state.selected) toggleSavedRecall(state.selected.record_id);
+    });
+    el.drawerPrintBtn?.addEventListener("click", () => {
+      if (!state.selected) return;
+      renderPoster(state.selected);
+      window.print();
+    });
+    el.drawerShareBtn?.addEventListener("click", () => {
+      if (!state.selected) return;
+      syncUrlState();
+      navigator.clipboard?.writeText(location.href);
+      el.drawerShareBtn.textContent = "Link Copied ✓";
+      setTimeout(() => {
+        el.drawerShareBtn.textContent = "Copy Direct Link";
+      }, 1400);
+    });
     el.drawerCopy.addEventListener("click", () => {
       if (!state.selected) return;
       navigator.clipboard?.writeText(JSON.stringify(state.selected, null, 2));
@@ -1106,10 +1433,12 @@
 
     document.addEventListener("keydown", (e) => {
       const inDrawer = !el.drawerBackdrop.classList.contains("hidden");
+      const inScanner = el.scannerBackdrop && !el.scannerBackdrop.classList.contains("hidden");
       if (e.key === "Escape") {
-        if (inDrawer) closeDrawer();
+        if (inScanner) closeScannerModal();
+        else if (inDrawer) closeDrawer();
         else if (document.activeElement === el.searchInput) el.searchInput.blur();
-      } else if (e.key === "/" && !inDrawer && document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "SELECT") {
+      } else if (e.key === "/" && !inDrawer && !inScanner && !["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement?.tagName)) {
         e.preventDefault();
         el.searchInput.focus();
       } else if (inDrawer && e.key === "ArrowLeft") {
@@ -1137,6 +1466,25 @@
       renderSubBuilder();
     });
 
+    el.subSourcePills?.addEventListener("click", (e) => {
+      const btn = e.target.closest(".sub-pill[data-sub-source]");
+      if (!btn) return;
+      const val = btn.dataset.subSource;
+      if (state.subSources.has(val)) state.subSources.delete(val);
+      else state.subSources.add(val);
+      renderSubBuilder();
+    });
+
+    el.subQuietDays?.addEventListener("click", (e) => {
+      const btn = e.target.closest(".sub-pill[data-qday]");
+      if (!btn) return;
+      const day = btn.dataset.qday;
+      if (state.subQuietDays.has(day)) state.subQuietDays.delete(day);
+      else state.subQuietDays.add(day);
+      btn.classList.toggle("active", state.subQuietDays.has(day));
+      renderSubBuilder();
+    });
+
     el.subRegionsClear?.addEventListener("click", () => {
       state.subRegions.clear();
       renderSubBuilder();
@@ -1147,8 +1495,28 @@
       renderSubBuilder();
     });
 
+    el.subSourcesClear?.addEventListener("click", () => {
+      state.subSources.clear();
+      renderSubBuilder();
+    });
+
     el.subDelivery?.addEventListener("change", (e) => {
       state.subDelivery = e.target.value;
+      renderSubBuilder();
+    });
+
+    el.subBatching?.addEventListener("change", (e) => {
+      state.subBatching = e.target.value;
+      renderSubBuilder();
+    });
+
+    el.subQuietStart?.addEventListener("change", (e) => {
+      state.subQuietStart = e.target.value;
+      renderSubBuilder();
+    });
+
+    el.subQuietEnd?.addEventListener("change", (e) => {
+      state.subQuietEnd = e.target.value;
       renderSubBuilder();
     });
 
@@ -1164,6 +1532,7 @@
 
     el.subPreviewBtn?.addEventListener("click", () => {
       state.region = state.subRegions.size === 1 ? [...state.subRegions][0] : "ALL";
+      state.source = state.subSources.size === 1 ? [...state.subSources][0] : "ALL";
       state.minScore = state.subMinScore;
       if (state.subKeyword.trim()) {
         state.query = state.subKeyword.trim();
@@ -1174,6 +1543,7 @@
       }
       el.searchInput.value = state.query;
       syncFilterControlsFromState();
+      renderAnalytics();
       applyFilters();
       el.tableFrame?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
@@ -1185,6 +1555,128 @@
       setTimeout(() => {
         el.subCopyBtn.textContent = "Copy Alert Routing JSON Config";
       }, 1500);
+    });
+
+    // Scanner Modal Events
+    el.openScannerBtn?.addEventListener("click", openScannerModal);
+    el.scannerClose?.addEventListener("click", closeScannerModal);
+    el.scannerBackdrop?.addEventListener("click", (e) => {
+      if (e.target === el.scannerBackdrop) closeScannerModal();
+    });
+    el.scannerLookupBtn?.addEventListener("click", () => runBarcodeLookup(el.scannerCodeInput.value));
+    el.scannerCodeInput?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") runBarcodeLookup(el.scannerCodeInput.value);
+    });
+    el.scannerCamBtn?.addEventListener("click", startCameraScan);
+    el.scannerStopBtn?.addEventListener("click", stopCameraScan);
+    el.scannerFileInput?.addEventListener("change", (e) => {
+      const f = e.target.files?.[0];
+      if (f) scanBarcodeFromFile(f);
+    });
+    el.scannerWatchBtn?.addEventListener("click", () => {
+      const val = el.scannerCodeInput?.value.trim();
+      if (!val) return;
+      const isVin = /^[A-HJ-NPR-Z0-9]{17}$/i.test(val);
+      addWatchlistItem(isVin ? "vin" : "keyword", val);
+    });
+    el.scannerClearHistory?.addEventListener("click", () => {
+      state.scanHistory = [];
+      saveStorage(SCAN_HISTORY_KEY, []);
+      renderScanHistory();
+    });
+    el.scannerHistoryList?.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-rescan]");
+      if (!btn) return;
+      el.scannerCodeInput.value = btn.dataset.rescan;
+      runBarcodeLookup(btn.dataset.rescan);
+    });
+
+    // Power Tools Tabs & Actions
+    el.powerToolTabs?.addEventListener("click", (e) => {
+      const tab = e.target.closest(".tool-tab[data-tool]");
+      if (!tab) return;
+      const key = tab.dataset.tool;
+      el.powerToolTabs.querySelectorAll(".tool-tab").forEach((t) => t.classList.toggle("active", t === tab));
+      document.querySelectorAll(".tool-panel").forEach((p) => p.classList.toggle("active", p.dataset.toolPanel === key));
+    });
+
+    el.bulkRunBtn?.addEventListener("click", runBulkScreener);
+    el.bulkSampleBtn?.addEventListener("click", () => {
+      el.bulkInput.value = "Amazon\ncadmium\nB0\n1HGCM82633A004352\nAnker\nTemu\nlithium";
+      runBulkScreener();
+    });
+    el.bulkFileInput?.addEventListener("change", (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        el.bulkInput.value = String(reader.result || "");
+        runBulkScreener();
+      };
+      reader.readAsText(f);
+    });
+    el.bulkExportBtn?.addEventListener("click", exportBulkCsv);
+    el.bulkResults?.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-bulk-q]");
+      if (!btn) return;
+      state.query = btn.dataset.bulkQ || "";
+      el.searchInput.value = state.query;
+      applyFilters();
+      el.tableFrame?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+
+    el.riskCalcBtn?.addEventListener("click", runSupplierRiskCalc);
+    el.riskFilterBtn?.addEventListener("click", () => {
+      state.origin = el.riskOrigin?.value || "ALL";
+      state.channel = el.riskChannel?.value || "ALL";
+      state.query = el.riskCategory?.value.trim() || "";
+      el.searchInput.value = state.query;
+      syncFilterControlsFromState();
+      applyFilters();
+      el.tableFrame?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+
+    el.ingCheckBtn?.addEventListener("click", runIngredientChecker);
+    el.ingSampleBtn?.addEventListener("click", () => {
+      el.ingInput.value = "Soft PVC children toy figure with phthalate DEHP plasticizer, 18650 lithium coin cell battery, lead paint finish, undisclosed peanut & sesame milk allergen.";
+      runIngredientChecker();
+    });
+
+    el.posterUseTopBtn?.addEventListener("click", () => {
+      const target = state.selected || state.filtered[0] || state.alerts[0];
+      if (target) renderPoster(target);
+    });
+    el.posterPrintBtn?.addEventListener("click", () => {
+      const target = state.posterAlert || state.selected || state.filtered[0] || state.alerts[0];
+      if (target) renderPoster(target);
+      window.print();
+    });
+
+    el.webhookFormat?.addEventListener("change", renderWebhookPreview);
+    el.webhookRefreshBtn?.addEventListener("click", renderWebhookPreview);
+    el.webhookCopyPayloadBtn?.addEventListener("click", () => {
+      navigator.clipboard?.writeText(el.webhookPreviewCode?.textContent || "");
+      el.webhookCopyPayloadBtn.textContent = "Copied Payload ✓";
+      setTimeout(() => {
+        el.webhookCopyPayloadBtn.textContent = "Copy Sample Payload";
+      }, 1400);
+    });
+    el.webhookCopyUrlBtn?.addEventListener("click", () => {
+      syncUrlState();
+      navigator.clipboard?.writeText(location.href);
+      el.webhookCopyUrlBtn.textContent = "Copied Live URL ✓";
+      setTimeout(() => {
+        el.webhookCopyUrlBtn.textContent = "Copy Live Feed Share URL";
+      }, 1400);
+    });
+
+    el.guidesGrid?.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-guide-q]");
+      if (!btn) return;
+      state.query = btn.dataset.guideQ || "";
+      el.searchInput.value = state.query;
+      applyFilters();
+      el.tableFrame?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
   }
 
@@ -1219,6 +1711,21 @@
     { key: "export", label: "Export / Sanctions" },
   ];
 
+  const SUB_SOURCE_OPTIONS = [
+    "EU_SAFETY_GATE",
+    "US_CPSC",
+    "US_USDA_FSIS",
+    "FR_RAPPELCONSO",
+    "UK_OPSS",
+    "UK_FSA",
+    "CA_HEALTH",
+    "CH_RECALLSWISS",
+    "OECD_SEARCH_BACKFILL",
+    "JP_CAA",
+    "KR_CONSUMER24",
+    "ID_BPOM",
+  ];
+
   function matchesSubCategory(a, catKey) {
     const catLow = `${a.category || ""} ${a.hazard_type || ""} ${(a.triggers || []).join(" ")} ${a.title || ""}`.toLowerCase();
     if (catKey === "food") return /\b(food|alimen|lait|milk|salmonella|listeria|meat|poultry|allergen)\b/i.test(catLow);
@@ -1232,6 +1739,7 @@
     const kw = state.subKeyword.trim().toLowerCase();
     return state.alerts.filter((a) => {
       if (a.severity_score < state.subMinScore) return false;
+      if (state.subSources.size > 0 && !state.subSources.has(a.source)) return false;
       if (state.subRegions.size > 0) {
         const regOk = [...state.subRegions].some((r) => alertMatchesRegion(a, r));
         if (!regOk) return false;
@@ -1250,7 +1758,11 @@
     return {
       plan: "BANWATCH Pro Custom Alert Stream ($49/mo USDC)",
       delivery_channel: state.subDelivery,
+      batching: state.subBatching,
+      quiet_hours_utc: `${state.subQuietStart}-${state.subQuietEnd}`,
+      no_alert_days: [...state.subQuietDays],
       min_severity_score: state.subMinScore,
+      sources: state.subSources.size ? [...state.subSources] : ["ALL"],
       regions: state.subRegions.size ? [...state.subRegions] : ["ALL"],
       categories: state.subCategories.size ? [...state.subCategories] : ["ALL"],
       keyword_filter: state.subKeyword.trim() || null,
@@ -1270,16 +1782,24 @@
       return `<button class="sub-pill ${active ? "active" : ""}" data-sub-cat="${esc(cat.key)}" type="button" aria-pressed="${active}">${esc(cat.label)}</button>`;
     }).join("");
 
+    if (el.subSourcePills) {
+      el.subSourcePills.innerHTML = SUB_SOURCE_OPTIONS.map((src) => {
+        const active = state.subSources.has(src);
+        return `<button class="sub-pill ${active ? "active" : ""}" data-sub-source="${esc(src)}" type="button" aria-pressed="${active}">${esc(src)}</button>`;
+      }).join("");
+    }
+
     const matches = getSubMatches();
     const dayMs = 86400000;
     const recent30 = matches.filter((a) => a._ms && (state.refMaxMs - a._ms) / dayMs <= 30).length;
     const wkEst = Math.max(recent30 ? 1 : 0, Math.round(recent30 / 4.3));
     el.subMatchCount.textContent = `${matches.length.toLocaleString()} matching alerts`;
-    el.subMatchMeta.textContent = `Est. ~${wkEst}/week · Delivery: ${state.subDelivery} · Score ≥ ${state.subMinScore}`;
+    const quietText = state.subQuietDays.size ? ` · Pause: ${[...state.subQuietDays].join(",")}` : "";
+    el.subMatchMeta.textContent = `~${wkEst}/wk · ${state.subDelivery} (${state.subBatching}) · Quiet ${state.subQuietStart}-${state.subQuietEnd}${quietText}`;
 
     const cfg = buildSubConfig();
     const shortMsg = encodeURIComponent(
-      `BanWatch Alert Stream (${cfg.delivery_channel}): Regions=${cfg.regions.join(",")} | Cats=${cfg.categories.join(",")}`
+      `BanWatch Pro (${cfg.delivery_channel}/${cfg.batching}): Regions=${cfg.regions.join(",")} | Cats=${cfg.categories.join(",")}`
     );
     if (el.subPayBtn) {
       el.subPayBtn.href = `solana:525hN1VmyjSgffaMMFtYTwcCvHLNYxYvRHiWdFwvMUf5?amount=49&spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v&label=BANWATCH&message=${shortMsg}`;
@@ -1290,6 +1810,393 @@
       );
       el.subEmailBtn.href = `mailto:srbrkirill@gmail.com?subject=${encodeURIComponent("BANWATCH Pro Alert Subscription Setup")}&body=${body}`;
     }
+    renderWebhookPreview();
+  }
+
+  // --- Barcode / VIN Scanner Modal + Local Scan History ---
+  let activeCameraStream = null;
+  let cameraTimer = null;
+
+  function openScannerModal() {
+    el.scannerBackdrop?.classList.remove("hidden");
+    el.scannerBackdrop?.setAttribute("aria-hidden", "false");
+    renderScanHistory();
+    el.scannerCodeInput?.focus();
+  }
+
+  function closeScannerModal() {
+    stopCameraScan();
+    el.scannerBackdrop?.classList.add("hidden");
+    el.scannerBackdrop?.setAttribute("aria-hidden", "true");
+  }
+
+  function stopCameraScan() {
+    if (cameraTimer) {
+      clearInterval(cameraTimer);
+      cameraTimer = null;
+    }
+    if (activeCameraStream) {
+      activeCameraStream.getTracks().forEach((t) => t.stop());
+      activeCameraStream = null;
+    }
+    el.scannerVideoWrap?.classList.add("hidden");
+    el.scannerStopBtn?.classList.add("hidden");
+  }
+
+  async function startCameraScan() {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      el.scannerStatus.textContent = "Camera API is unavailable in this browser context. Upload a photo or type the barcode/VIN above.";
+      return;
+    }
+    try {
+      activeCameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      el.scannerVideo.srcObject = activeCameraStream;
+      el.scannerVideoWrap.classList.remove("hidden");
+      el.scannerStopBtn.classList.remove("hidden");
+      if ("BarcodeDetector" in window) {
+        const detector = new window.BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "qr_code"] });
+        el.scannerStatus.textContent = "Camera active — point at EAN/UPC/QR barcode…";
+        cameraTimer = setInterval(async () => {
+          try {
+            const codes = await detector.detect(el.scannerVideo);
+            if (codes && codes.length && codes[0].rawValue) {
+              const code = codes[0].rawValue;
+              el.scannerCodeInput.value = code;
+              stopCameraScan();
+              runBarcodeLookup(code);
+            }
+          } catch (_) {}
+        }, 450);
+      } else {
+        el.scannerStatus.textContent = "Camera preview live, but native BarcodeDetector is not supported here — type digits or upload a barcode image.";
+      }
+    } catch (err) {
+      el.scannerStatus.textContent = `Camera access denied or unavailable (${err.message}). Use manual code or image upload.`;
+    }
+  }
+
+  async function scanBarcodeFromFile(file) {
+    if (!("BarcodeDetector" in window)) {
+      el.scannerStatus.textContent = "Native BarcodeDetector API not available for image decoding in this browser — enter barcode digits above.";
+      return;
+    }
+    try {
+      const bmp = await createImageBitmap(file);
+      const detector = new window.BarcodeDetector({ formats: ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "qr_code"] });
+      const codes = await detector.detect(bmp);
+      if (codes && codes.length && codes[0].rawValue) {
+        el.scannerCodeInput.value = codes[0].rawValue;
+        runBarcodeLookup(codes[0].rawValue);
+      } else {
+        el.scannerStatus.textContent = "No readable barcode detected in that image. Try cropping tighter or typing digits manually.";
+      }
+    } catch (err) {
+      el.scannerStatus.textContent = `Image decode failed: ${err.message}`;
+    }
+  }
+
+  function findMatchesForCode(rawCode) {
+    const clean = String(rawCode || "").trim();
+    const low = clean.toLowerCase();
+    const isVin = /^[A-HJ-NPR-Z0-9]{17}$/i.test(clean);
+    const vinInfo = isVin ? resolveVinQuery(clean) : null;
+    const hits = state.alerts.filter((a) => {
+      if ((a.barcodes || []).some((b) => b.toLowerCase() === low || low.includes(b.toLowerCase()))) return true;
+      if (vinInfo && vinInfo.make && a._hay.includes(vinInfo.make.toLowerCase()) && /\b(vehicle|car|suv|truck|motorcycle|tire|airbag|tc)\b/i.test(a._hay)) {
+        return true;
+      }
+      return low.length >= 3 && a._hay.includes(low);
+    });
+    return { clean, isVin, vinInfo, hits };
+  }
+
+  function runBarcodeLookup(rawCode) {
+    const { clean, isVin, vinInfo, hits } = findMatchesForCode(rawCode);
+    if (!clean) return;
+    state.scanHistory = [
+      { code: clean, at: new Date().toISOString().slice(0, 16).replace("T", " "), matches: hits.length },
+      ...state.scanHistory.filter((h) => h.code.toLowerCase() !== clean.toLowerCase()),
+    ].slice(0, 15);
+    saveStorage(SCAN_HISTORY_KEY, state.scanHistory);
+    renderScanHistory();
+
+    const vinNote = isVin ? ` (VIN decoded make: ${vinInfo.make || "Unknown WMI"})` : "";
+    el.scannerStatus.textContent = hits.length
+      ? `ALERT: ${hits.length} matching recall(s) found for "${clean}"${vinNote}!`
+      : `CLEAR in current feed: 0 recall hits for "${clean}"${vinNote}. Add brand/VIN to Watchlist for future alerts.`;
+
+    el.scannerResult.innerHTML = hits.slice(0, 5).map((item) => `
+      <div class="bulk-row hit">
+        <div>
+          <strong>[${item.severity_score}] ${esc(item.title)}</strong>
+          <div class="record-sub">${esc(item.jurisdiction)} · ${esc(item.published_date)} · ${esc(item.ban_reason || item.hazard_type)}</div>
+        </div>
+        <a class="ghost-btn" href="${esc(item.url)}" target="_blank" rel="noopener">Official ↗</a>
+      </div>
+    `).join("");
+  }
+
+  function renderScanHistory() {
+    if (!el.scannerHistoryList) return;
+    if (!state.scanHistory.length) {
+      el.scannerHistoryList.innerHTML = `<div class="record-sub">No local scans recorded yet.</div>`;
+      return;
+    }
+    el.scannerHistoryList.innerHTML = state.scanHistory.map((h) => `
+      <div class="bulk-row ${h.matches ? "hit" : ""}">
+        <span><code>${esc(h.code)}</code> · ${h.matches} hit(s) · <span class="record-sub">${esc(h.at)}</span></span>
+        <button class="ghost-btn" data-rescan="${esc(h.code)}" type="button">Re-check</button>
+      </div>
+    `).join("");
+  }
+
+  // --- 5 Extra Popular Compliance Power Tools ---
+  function runBulkScreener() {
+    const lines = String(el.bulkInput?.value || "")
+      .split(/[\n,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 500);
+    if (!lines.length) {
+      el.bulkSummary.textContent = "Paste at least 1 SKU, barcode, ASIN, VIN, or brand.";
+      return;
+    }
+    let hitTotal = 0;
+    const rows = [];
+    const matchedExports = [];
+    lines.forEach((token) => {
+      const { hits } = findMatchesForCode(token);
+      if (hits.length) {
+        hitTotal += 1;
+        const top = hits[0];
+        matchedExports.push({ query: token, matches: hits.length, top_score: top.severity_score, record_id: top.record_id, title: top.title, url: top.url });
+      }
+      rows.push({ token, count: hits.length, top: hits[0] || null });
+    });
+    state.bulkMatches = matchedExports;
+    el.bulkSummary.textContent = `Screened ${lines.length} items → ${hitTotal} risky items matched (${lines.length - hitTotal} clear).`;
+    el.bulkResults.innerHTML = rows.map((r) => `
+      <div class="bulk-row ${r.count ? "hit" : ""}">
+        <div>
+          <strong>${esc(r.token)}</strong> — ${r.count ? `${r.count} recall match(es) (top score ${r.top.severity_score})` : "0 matches"}
+          ${r.top ? `<div class="record-sub">${esc(r.top.jurisdiction)}: ${esc(r.top.title.slice(0, 90))}</div>` : ""}
+        </div>
+        ${r.count ? `<button class="ghost-btn" data-bulk-q="${esc(r.token)}" type="button">Inspect</button>` : `<span class="mono-pill">CLEAR</span>`}
+      </div>
+    `).join("");
+  }
+
+  function exportBulkCsv() {
+    if (!state.bulkMatches.length) {
+      alert("Run batch screening first to generate matched rows.");
+      return;
+    }
+    const cols = ["query", "matches", "top_score", "record_id", "title", "url"];
+    const escCsv = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const csv = [cols.join(","), ...state.bulkMatches.map((r) => cols.map((c) => escCsv(r[c])).join(","))].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "banwatch-bulk-audit.csv";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function runSupplierRiskCalc() {
+    const origin = el.riskOrigin?.value || "ALL";
+    const channel = el.riskChannel?.value || "ALL";
+    const catQ = (el.riskCategory?.value || "").trim().toLowerCase();
+    const lane = state.alerts.filter((a) => {
+      if (origin !== "ALL" && a.origin_country !== origin) return false;
+      if (channel !== "ALL" && !(a._retailers || []).includes(channel) && !(a.channels || []).includes(channel)) return false;
+      if (catQ && !a._hay.includes(catQ)) return false;
+      return true;
+    });
+    if (!lane.length) {
+      el.riskOutput.innerHTML = `<div class="tool-summary">0 historical recalls matched this exact combination (${esc(origin)} / ${esc(channel)} / "${esc(catQ)}"). Try broadening one filter.</div>`;
+      return;
+    }
+    const avgScore = Math.round(lane.reduce((s, a) => s + a.severity_score, 0) / lane.length);
+    const trigMap = new Map();
+    lane.forEach((a) => (a.triggers || []).forEach((t) => trigMap.set(t, (trigMap.get(t) || 0) + 1)));
+    const topTrigs = [...trigMap.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const volBonus = Math.min(25, Math.round(Math.log10(lane.length + 1) * 12));
+    const laneRisk = Math.min(100, Math.round(avgScore * 0.78 + volBonus));
+    el.riskOutput.innerHTML = `
+      <div class="tool-summary"><strong>Lane Risk Index: ${laneRisk}/100</strong> (${lane.length} historical recalls, avg severity ${avgScore}/100)</div>
+      <div class="trigger-row" style="margin-bottom:10px">${topTrigs.map(([t, c]) => `<span class="trig-tag">${esc(t)} (${c})</span>`).join("") || '<span class="record-sub">No dominant chemical tag</span>'}</div>
+      ${lane.slice(0, 3).map((a) => `<div class="bulk-row hit"><span>[${a.severity_score}] ${esc(a.title.slice(0, 85))}</span><span class="record-sub">${esc(a.jurisdiction)}</span></div>`).join("")}
+    `;
+  }
+
+  const ING_RULES = [
+    { key: "cadmium", label: "Cadmium (Heavy Metal)", re: /\b(cadmium|cd|cadmio)\b/i },
+    { key: "lead", label: "Lead / Pb (Neurotoxin)", re: /\b(lead|plomo|plomb)\b/i },
+    { key: "phthalates", label: "Phthalates (DEHP/DBP)", re: /\b(phthalate|dehp|dbp|bbp|dinp|pvc)\b/i },
+    { key: "pfas", label: "PFAS / Forever Chemicals", re: /\b(pfas|ptfe|pfoa|pfos|perfluoro)\b/i },
+    { key: "lithium_battery", label: "Lithium / Coin Cell Thermal Risk", re: /\b(lithium|li-ion|18650|coin\s*cell|button\s*battery)\b/i },
+    { key: "undeclared_allergen", label: "Major Allergens (Peanut/Milk/Sesame/Gluten)", re: /\b(peanut|milk|lactose|sesame|almond|soy|wheat|gluten|egg)\b/i },
+    { key: "salmonella_listeria", label: "Microbiological Risk (Salmonella/Listeria)", re: /\b(salmonella|listeria|e\.?\s*coli)\b/i },
+  ];
+
+  function runIngredientChecker() {
+    const txt = String(el.ingInput?.value || "").trim();
+    if (!txt) {
+      el.ingOutput.innerHTML = `<div class="tool-summary">Enter a product spec, BOM, or ingredient string to scan.</div>`;
+      return;
+    }
+    const matchedRules = ING_RULES.filter((r) => r.re.test(txt));
+    const keys = new Set(matchedRules.map((r) => r.key));
+    const similar = state.alerts.filter((a) => (a.triggers || []).some((t) => keys.has(t))).slice(0, 4);
+    el.ingOutput.innerHTML = `
+      <div class="tool-summary"><strong>${matchedRules.length} regulatory trigger group(s) detected</strong> across product specification.</div>
+      <div class="trigger-row" style="margin-bottom:10px">${matchedRules.map((r) => `<span class="trig-tag">${esc(r.label)}</span>`).join("") || '<span class="mono-pill">No high-priority trigger matched</span>'}</div>
+      ${similar.map((a) => `<div class="bulk-row hit"><span>[${a.severity_score}] ${esc(a.title.slice(0, 82))}</span><a class="ghost-btn" href="${esc(a.url)}" target="_blank" rel="noopener">Source ↗</a></div>`).join("")}
+    `;
+  }
+
+  function renderPoster(item) {
+    if (!el.posterPreview || !item) return;
+    state.posterAlert = item;
+    if (el.posterStatus) {
+      el.posterStatus.textContent = `Loaded poster for ${item.record_id} (${item.jurisdiction}, Score ${item.severity_score}/100)`;
+    }
+    const img = (item.image_urls || [])[0]
+      ? `<img src="${esc(item.image_urls[0])}" alt="${esc(item.title)}" referrerpolicy="no-referrer" />`
+      : `<div style="border:1px dashed #94a3b8;height:160px;display:flex;align-items:center;justify-content:center;font-size:12px;">No Image</div>`;
+    const sheetHtml = `
+      <div class="poster-sheet-head">
+        <div>
+          <div style="font-size:12px;font-weight:700;color:#475569;">BANWATCH OFFICIAL COMPLIANCE &amp; RECALL NOTICE</div>
+          <h3 style="margin:4px 0 0;font-size:18px;color:#0f172a;">${esc(item.title)}</h3>
+        </div>
+        <span class="poster-badge">RISK ${item.severity_score}/100 · ${esc(item.jurisdiction)}</span>
+      </div>
+      <div class="poster-grid">
+        <div>${img}</div>
+        <table class="poster-meta-table">
+          <tr><td><strong>Record ID / Source</strong></td><td>${esc(item.record_id)} (${esc(item.source)})</td></tr>
+          <tr><td><strong>Published Date</strong></td><td>${esc(item.published_date)}</td></tr>
+          <tr><td><strong>Manufacturer / Brand</strong></td><td>${esc(item.manufacturer || "Not specified")}</td></tr>
+          <tr><td><strong>Retailers / Channels</strong></td><td>${esc(item._retailerStr || "Not specified")}</td></tr>
+          <tr><td><strong>Barcodes / Batch</strong></td><td>${esc([...(item.barcodes || []), item.batch_or_model].filter(Boolean).join(" | ") || "N/A")}</td></tr>
+          <tr><td><strong>Ban Reason / Hazard</strong></td><td>${esc(item.ban_reason || item.hazard_type)}</td></tr>
+          <tr><td><strong>Required Remedy</strong></td><td>${esc(item.remedy_contact || item.action_taken || "Stop use and contact official portal")}</td></tr>
+          <tr><td><strong>Official Portal</strong></td><td>${esc(item.url)}</td></tr>
+        </table>
+      </div>
+    `;
+    el.posterPreview.innerHTML = sheetHtml;
+    if (el.printSheetRoot) el.printSheetRoot.innerHTML = `<div class="poster-preview">${sheetHtml}</div>`;
+  }
+
+  function renderWebhookPreview() {
+    if (!el.webhookPreviewCode) return;
+    const sample = getSubMatches()[0] || state.filtered[0] || state.alerts[0];
+    if (!sample) return;
+    const cfg = buildSubConfig();
+    const fmt = el.webhookFormat?.value || "json";
+    if (fmt === "telegram") {
+      el.webhookPreviewCode.textContent = [
+        `🚨 *BANWATCH ALERT* [${sample.severity_score}/100]`,
+        `*Product:* ${sample.title}`,
+        `*Jurisdiction:* ${sample.jurisdiction} (${sample.source})`,
+        `*Retailers:* ${sample._retailerStr || "Official Portal"}`,
+        `*Hazard:* ${sample.ban_reason || sample.hazard_type}`,
+        `*Routing:* ${cfg.delivery_channel} · Batch=${cfg.batching} · Quiet=${cfg.quiet_hours_utc}`,
+        `🔗 ${sample.url}`,
+      ].join("\n");
+      return;
+    }
+    if (fmt === "slack") {
+      el.webhookPreviewCode.textContent = JSON.stringify({
+        text: `BANWATCH Recall Alert (${sample.severity_score}/100): ${sample.title}`,
+        blocks: [
+          { type: "header", text: { type: "plain_text", text: `⚠️ ${sample.jurisdiction}: ${sample.title.slice(0, 75)}` } },
+          { type: "section", text: { type: "mrkdwn", text: `*Score:* ${sample.severity_score}/100 | *Retailers:* ${sample._retailerStr || "N/A"}\n*Reason:* ${sample.ban_reason || sample.hazard_type}` } },
+        ],
+      }, null, 2);
+      return;
+    }
+    el.webhookPreviewCode.textContent = JSON.stringify({
+      event: "recall.alert.matched",
+      subscription: cfg,
+      alert: {
+        record_id: sample.record_id,
+        severity_score: sample.severity_score,
+        jurisdiction: sample.jurisdiction,
+        title: sample.title,
+        manufacturer: sample.manufacturer,
+        retailers: sample._retailers,
+        barcodes: sample.barcodes,
+        ban_reason: sample.ban_reason,
+        url: sample.url,
+      },
+    }, null, 2);
+  }
+
+  const BUYING_GUIDES = [
+    {
+      title: "Kids, Toys & Button Batteries",
+      query: "toys",
+      bullets: [
+        "Verify CE / UKCA / CPSC age grading and small-parts choking warnings.",
+        "Avoid accessible coin-cell compartments without screw-locked battery doors.",
+        "Check soft PVC dolls & slime kits for phthalate or boron warnings.",
+      ],
+    },
+    {
+      title: "Lithium Chargers & E-Mobility",
+      query: "lithium",
+      bullets: [
+        "Check USB-C GaN bricks, power banks, and e-bike packs against UL / EN overheat notices.",
+        "Confirm genuine brand model codes — counterfeit adapters dominate marketplace bans.",
+        "Store damaged or swollen cells outdoors away from sleeping areas.",
+      ],
+    },
+    {
+      title: "Beauty, Jewelry & Heavy Metals",
+      query: "cadmium",
+      bullets: [
+        "Screen fast-fashion jewelry & children's accessories for cadmium, lead, and nickel limits.",
+        "Inspect whitening creams for banned mercury or hydroquinone notices.",
+        "Cross-check seller brand names before bulk dropship orders.",
+      ],
+    },
+    {
+      title: "Food, Formula & Allergens",
+      query: "allergen",
+      bullets: [
+        "Verify undeclared milk, peanut, sesame, egg, and sulfite notices via lot/expiry date.",
+        "Cross-check RappelConso, UK FSA, CFIA & USDA FSIS for cold-chain listeria recalls.",
+        "Never ignore Class I contamination notices even for unopened pantry items.",
+      ],
+    },
+    {
+      title: "Used Vehicles & VIN Safety",
+      query: "vehicle",
+      bullets: [
+        "Run the 17-character VIN prefix in Search or Scanner before buying used cars or EVs.",
+        "Inspect Takata airbag inflator, brake hose, and HV battery thermal update campaigns.",
+        "Track Transport Canada / Safety Gate motor notices via Watchlist VIN slots.",
+      ],
+    },
+  ];
+
+  function renderBuyingGuides() {
+    if (!el.guidesGrid) return;
+    el.guidesGrid.innerHTML = BUYING_GUIDES.map((g) => `
+      <article class="guide-card">
+        <div>
+          <h3>${esc(g.title)}</h3>
+          <ul>${g.bullets.map((b) => `<li>${esc(b)}</li>`).join("")}</ul>
+        </div>
+        <button class="ghost-btn accent-ghost" data-guide-q="${esc(g.query)}" type="button">Inspect "${esc(g.query)}" Recalls →</button>
+      </article>
+    `).join("");
   }
 
   function loadFallbackFeedJs() {
@@ -1336,12 +2243,20 @@
     hydrateFilters();
     hydrateStateFromUrl();
     syncFilterControlsFromState();
+    renderMarketControls();
     renderWatchlist();
     renderEarlyLag();
     renderAnalytics();
+    renderBuyingGuides();
     renderSubBuilder();
     bindEvents();
     applyFilters();
+    if (state.alerts[0]) renderPoster(state.filtered[0] || state.alerts[0]);
+    if (state.pendingRecordId) {
+      const targetIdx = state.filtered.findIndex((a) => a.record_id === state.pendingRecordId);
+      if (targetIdx >= 0) openDrawerByIndex(targetIdx);
+      state.pendingRecordId = "";
+    }
   }
 
   init();

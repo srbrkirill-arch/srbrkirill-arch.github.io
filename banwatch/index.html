@@ -32,9 +32,12 @@
         <span class="brand-sub">GLOBAL COMPLIANCE &amp; RECALL INTELLIGENCE</span>
       </div>
       <div class="topbar-meta">
+        <a class="nav-link" href="#power-tools">Power Tools</a>
+        <a class="nav-link" href="#buying-guides">Safety Guides</a>
+        <a class="nav-link" href="#pricing-compare">Plans</a>
         <span class="mono-pill" id="meta-updated">SYNC: LOADING…</span>
         <span class="mono-pill accent" id="meta-count">LOADING FEED…</span>
-        <a class="nav-cta" href="#pro-access">Data &amp; API Access</a>
+        <a class="nav-cta" href="#pro-access">Pro &amp; API Access</a>
       </div>
     </div>
   </div>
@@ -55,10 +58,16 @@
             <input
               id="search-input"
               type="search"
-              placeholder="Search GTIN/EAN, ASIN, brand, country, batch, or substance (press / to focus)…"
+              placeholder="Search GTIN/EAN, ASIN, VIN, brand, country, or substance (/ to focus)…"
               autocomplete="off"
             />
             <span class="kbd-hint" aria-hidden="true">/</span>
+            <button id="open-scanner-btn" class="ghost-btn teal-ghost" type="button" title="Scan barcode / check VIN or photo">⊞ Scan</button>
+            <select id="watchlist-type-select" class="wl-type-select" aria-label="Watchlist tracking type">
+              <option value="keyword">Keyword</option>
+              <option value="brand">Brand</option>
+              <option value="vin">VIN</option>
+            </select>
             <button id="add-watchlist-btn" class="ghost-btn accent-ghost" type="button" title="Save current query to My Watchlist">+ Watchlist</button>
             <button id="clear-search" class="ghost-btn" type="button" title="Reset all filters">Reset</button>
           </div>
@@ -74,8 +83,9 @@
             <button class="chip" data-query="export" type="button">Export / Tariff</button>
           </div>
           <div id="watchlist-bar" class="watchlist-bar">
-            <span class="chip-label">My Watchlist:</span>
+            <span class="chip-label">My Watchlist <span id="watchlist-tier-badge" class="tier-mini-pill">FREE 3/5</span>:</span>
             <div id="watchlist-pills" class="watchlist-pills"></div>
+            <button id="toggle-pro-mode-btn" class="sub-clear-btn" type="button" title="Preview Pro Unlimited Watchlist & All Markets">Unlock Pro Preview</button>
           </div>
         </div>
       </div>
@@ -173,6 +183,51 @@
       </div>
     </section>
 
+    <!-- Market Scope Bar: Free Home Market + 14-Day Travel Pass vs Pro All Supported Markets -->
+    <section class="market-scope-bar" aria-label="Market Coverage Mode">
+      <div class="market-scope-left">
+        <span class="sub-label">Market Mode:</span>
+        <div class="dir-tabs" role="group" aria-label="Free Home Market or Pro All Markets">
+          <button id="market-mode-all" class="dir-btn active" type="button">🌐 All Markets (Pro)</button>
+          <button id="market-mode-home" class="dir-btn" type="button">🏠 Home Market (Free)</button>
+        </div>
+        <label class="select-wrap compact-select" title="Choose your primary home market">
+          <span>Home</span>
+          <select id="home-market-select">
+            <option value="Europe">Europe (EU27+EEA)</option>
+            <option value="US">United States</option>
+            <option value="UK">United Kingdom</option>
+            <option value="Canada">Canada</option>
+            <option value="Australia">Australia</option>
+            <option value="Japan">Japan</option>
+            <option value="South Korea">South Korea</option>
+            <option value="Switzerland">Switzerland</option>
+            <option value="Singapore">Singapore</option>
+            <option value="Latin America">Latin America</option>
+          </select>
+        </label>
+      </div>
+      <div class="market-scope-right">
+        <label class="select-wrap compact-select" title="Activate annual 14-day Travel Pass for a secondary destination market">
+          <span>✈ Travel Pass</span>
+          <select id="travel-pass-select">
+            <option value="">Inactive</option>
+            <option value="Europe">Europe (14d)</option>
+            <option value="US">United States (14d)</option>
+            <option value="UK">United Kingdom (14d)</option>
+            <option value="Canada">Canada (14d)</option>
+            <option value="Japan">Japan (14d)</option>
+            <option value="South Korea">South Korea (14d)</option>
+            <option value="Australia">Australia (14d)</option>
+            <option value="Singapore">Singapore (14d)</option>
+            <option value="Asia-Pacific">Asia-Pacific (14d)</option>
+            <option value="Latin America">Latin America (14d)</option>
+          </select>
+        </label>
+        <span id="travel-pass-status" class="mono-pill">ALL 89 JURISDICTIONS ACTIVE</span>
+      </div>
+    </section>
+
     <!-- Main Filter + Data Ledger -->
     <section class="feed-section" aria-label="Live Regulatory & Recall Feed">
       <div class="feed-toolbar">
@@ -235,6 +290,10 @@
             <input id="watchlist-only-filter" type="checkbox" />
             <span>Watchlist (<span id="watchlist-match-count">0</span>)</span>
           </label>
+          <label class="checkbox-pill">
+            <input id="saved-only-filter" type="checkbox" />
+            <span>★ Saved (<span id="saved-count">0</span>)</span>
+          </label>
           <button id="share-view-btn" class="ghost-btn" type="button" title="Copy shareable URL for current filters">Share URL 🔗</button>
           <button id="export-csv-btn" class="action-btn" type="button">Export CSV (Top 25)</button>
         </div>
@@ -268,6 +327,187 @@
       </div>
       <div id="load-more-wrap" class="load-more-wrap hidden">
         <button id="load-more-btn" class="action-btn" type="button">Load +150 more records</button>
+      </div>
+    </section>
+
+    <!-- 5 Extra Popular Compliance Power Tools (Beyond RecallScope) -->
+    <section id="power-tools" class="workbench-section" aria-label="Interactive Compliance Power Tools">
+      <div class="section-head-row">
+        <div>
+          <span class="offer-tag">5 EXTRA POWER TOOLS • LIVE CLIENT-SIDE ENGINE</span>
+          <h2 class="section-title">Compliance &amp; Buyer Power Workbench</h2>
+          <p class="section-sub">High-demand workflows missing in standard recall apps: bulk SKU/VIN screening, supplier risk scoring, ingredient checks, printable posters, and webhook payload testing.</p>
+        </div>
+        <div id="power-tool-tabs" class="tool-tabs" role="tablist">
+          <button class="tool-tab active" data-tool="bulk" type="button" role="tab">1. Bulk SKU / VIN Check</button>
+          <button class="tool-tab" data-tool="risk" type="button" role="tab">2. Supplier Risk Calc</button>
+          <button class="tool-tab" data-tool="ingredients" type="button" role="tab">3. Ingredient / Label Check</button>
+          <button class="tool-tab" data-tool="poster" type="button" role="tab">4. Printable Recall Poster</button>
+          <button class="tool-tab" data-tool="webhook" type="button" role="tab">5. Webhook / Bot Tester</button>
+        </div>
+      </div>
+
+      <!-- Tool 1: Bulk SKU / ASIN / GTIN / VIN Screener -->
+      <div class="tool-panel active" data-tool-panel="bulk">
+        <div class="tool-grid-2">
+          <div>
+            <label class="sub-label" for="bulk-input">Paste SKUs, EAN/UPC barcodes, ASINs, VINs, or Brand names (1 per line)</label>
+            <textarea id="bulk-input" class="tool-textarea" rows="6" placeholder="B09X123456&#10;Anker&#10;3760123456789&#10;1HGCM82633A004352&#10;Temu charger"></textarea>
+            <div class="tool-btn-row">
+              <button id="bulk-run-btn" class="btn-solid" type="button">Run Batch Screening</button>
+              <label class="ghost-btn file-label">
+                Upload CSV / TXT
+                <input id="bulk-file-input" type="file" accept=".csv,.txt" class="hidden" />
+              </label>
+              <button id="bulk-sample-btn" class="ghost-btn" type="button">Load Sample List</button>
+              <button id="bulk-export-btn" class="ghost-btn" type="button">Export Matches CSV</button>
+            </div>
+          </div>
+          <div class="tool-result-box">
+            <div id="bulk-summary" class="tool-summary">Ready to screen up to 500 SKUs, GTINs, ASINs, brands, or VINs against live global recalls.</div>
+            <div id="bulk-results" class="bulk-results"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tool 2: Pre-Shipment / Supplier Risk Calculator -->
+      <div class="tool-panel" data-tool-panel="risk">
+        <div class="tool-grid-2">
+          <div>
+            <div class="sub-row-controls">
+              <label class="select-wrap sub-input-wrap">
+                <span>Origin</span>
+                <select id="risk-origin">
+                  <option value="ALL">Any Origin</option>
+                </select>
+              </label>
+              <label class="select-wrap sub-input-wrap">
+                <span>Marketplace</span>
+                <select id="risk-channel">
+                  <option value="ALL">Any Marketplace</option>
+                </select>
+              </label>
+            </div>
+            <div class="sub-builder-group">
+              <label class="sub-label" for="risk-category">Product Category or Keyword</label>
+              <input id="risk-category" class="sub-keyword-input" type="text" value="toys" placeholder="e.g. toys, electrical, cosmetics, battery, food, stroller…" />
+            </div>
+            <div class="tool-btn-row">
+              <button id="risk-calc-btn" class="btn-solid" type="button">Calculate Sourcing Risk</button>
+              <button id="risk-filter-btn" class="ghost-btn accent-ghost" type="button">Inspect Lane in Feed ↑</button>
+            </div>
+          </div>
+          <div id="risk-output" class="tool-result-box">
+            <div class="tool-summary">Select origin, marketplace, and category to compute historical recall density &amp; chemical hazard concentration.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tool 3: Hazardous Ingredient & Label Checker -->
+      <div class="tool-panel" data-tool-panel="ingredients">
+        <div class="tool-grid-2">
+          <div>
+            <label class="sub-label" for="ing-input">Paste Product Description, Materials BOM, or Cosmetic/Food Ingredients</label>
+            <textarea id="ing-input" class="tool-textarea" rows="5" placeholder="e.g. PVC soft doll with phthalate plasticizer, button coin cell lithium battery, almond milk trace, lead solder…"></textarea>
+            <div class="tool-btn-row">
+              <button id="ing-check-btn" class="btn-solid" type="button">Scan Text for Banned Triggers</button>
+              <button id="ing-sample-btn" class="ghost-btn" type="button">Load High-Risk BOM Sample</button>
+            </div>
+          </div>
+          <div id="ing-output" class="tool-result-box">
+            <div class="tool-summary">Detects restricted heavy metals, phthalates, PFAS, lithium/button cells, biologicals, allergens &amp; similar live recalls.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tool 4: Printable Recall Poster & Compliance Audit Sheet -->
+      <div class="tool-panel" data-tool-panel="poster">
+        <div class="poster-toolbar">
+          <div id="poster-status" class="tool-summary">Select any recall record from the table/cards (or generate from top critical alert) to create a printable warehouse / retail compliance sheet.</div>
+          <div class="tool-btn-row">
+            <button id="poster-use-top-btn" class="ghost-btn accent-ghost" type="button">Load Top Active Recall</button>
+            <button id="poster-print-btn" class="btn-solid" type="button">⎙ Print / Save Compliance PDF</button>
+          </div>
+        </div>
+        <div id="poster-preview" class="poster-preview"></div>
+      </div>
+
+      <!-- Tool 5: Webhook / Telegram / Slack Payload Tester & Custom Feed URL -->
+      <div class="tool-panel" data-tool-panel="webhook">
+        <div class="tool-grid-2">
+          <div>
+            <div class="sub-row-controls">
+              <label class="select-wrap sub-input-wrap">
+                <span>Format</span>
+                <select id="webhook-format">
+                  <option value="json">Webhook JSON v1</option>
+                  <option value="telegram">Telegram Bot Markdown</option>
+                  <option value="slack">Slack Block Kit JSON</option>
+                </select>
+              </label>
+              <button id="webhook-copy-url-btn" class="ghost-btn accent-ghost" type="button">Copy Live Feed Share URL</button>
+            </div>
+            <p class="record-sub">Preview the exact payload dispatched by BANWATCH Pro when your custom region, category, keyword, or quiet-hours rules trigger on a new recall.</p>
+            <div class="tool-btn-row">
+              <button id="webhook-refresh-btn" class="btn-solid" type="button">Simulate Live Payload</button>
+              <button id="webhook-copy-payload-btn" class="ghost-btn" type="button">Copy Sample Payload</button>
+            </div>
+          </div>
+          <div class="tool-result-box">
+            <pre id="webhook-preview-code" class="code-preview"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Safety Buying Guides (RecallScope Free Feature parity + Live Feed shortcuts) -->
+    <section id="buying-guides" class="guides-section" aria-label="Safety Buying Guides">
+      <div class="section-head-row">
+        <div>
+          <span class="offer-tag">SAFETY BUYING GUIDES • ALWAYS FREE</span>
+          <h2 class="section-title">Pre-Purchase Safety Checklists</h2>
+          <p class="section-sub">Check high-frequency regulatory failure points before buying consumer goods, marketplace electronics, or used vehicles. Official notices only — not legal or medical advice.</p>
+        </div>
+      </div>
+      <div id="guides-grid" class="guides-grid"></div>
+    </section>
+
+    <!-- Free vs Pro Full Feature Comparison Matrix -->
+    <section id="pricing-compare" class="compare-section" aria-label="Free vs Pro Feature Comparison">
+      <div class="section-head-row">
+        <div>
+          <span class="offer-tag">NO PAYWALL ON SAFETY ALERTS</span>
+          <h2 class="section-title">Compare Plans: Free Forever vs Pro Automation</h2>
+          <p class="section-sub">Every recall record, photo, official source link, barcode lookup, and safety guide stays free to read. Pro unlocks unlimited watchlists, multi-market automation, quiet hours &amp; bulk workflows.</p>
+        </div>
+      </div>
+      <div class="compare-table-wrap">
+        <table class="compare-table">
+          <thead>
+            <tr>
+              <th>Feature</th>
+              <th>BANWATCH Free ($0)</th>
+              <th>BANWATCH Pro ($49/mo USDC or API)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>Browse recent recalls (89+ jurisdictions)</td><td>✓ Free</td><td>✓ Unlimited</td></tr>
+            <tr><td>Search products, brands, substances &amp; retailers</td><td>✓ Free</td><td>✓ Unlimited</td></tr>
+            <tr><td>Recall detail dossiers &amp; deep links</td><td>✓ Free</td><td>✓ Unlimited</td></tr>
+            <tr><td>Official-source links &amp; recommended actions</td><td>✓ Free</td><td>✓ Unlimited</td></tr>
+            <tr><td>Watchlist (shared across types)</td><td>5 total*</td><td>Unlimited</td></tr>
+            <tr><td>Markets scope</td><td>Home market + annual 14-day Travel Pass</td><td>All supported global markets</td></tr>
+            <tr><td>Brand tracking</td><td>5 total*</td><td>Unlimited</td></tr>
+            <tr><td>Keyword tracking</td><td>5 total*</td><td>Unlimited</td></tr>
+            <tr><td>VIN tracking &amp; vehicle notice lookup</td><td>5 total*</td><td>Unlimited</td></tr>
+            <tr><td>Barcode scanner (camera, image &amp; local history)</td><td>✓ Free</td><td>✓ Unlimited</td></tr>
+            <tr><td>Safety buying guides</td><td>✓ Free</td><td>✓ Unlimited</td></tr>
+            <tr><td>Risk-level &amp; multi-source alert routing</td><td>Interactive table filters</td><td>Automated Telegram / Webhook / Digest</td></tr>
+            <tr><td>Quiet hours, no-alert days, batching &amp; weekly digest</td><td>—</td><td>✓ Custom UTC schedule &amp; batching</td></tr>
+            <tr><td>Bulk SKU / ASIN / GTIN / VIN batch screener</td><td>✓ Live (up to 500 lines)</td><td>✓ Automated API / CSV Archive</td></tr>
+            <tr><td>Pre-shipment calculator, Ingredient scanner &amp; Print PDF sheets</td><td>✓ Free in browser</td><td>✓ Full team &amp; MCP/x402 integration</td></tr>
+          </tbody>
+        </table>
       </div>
     </section>
 
@@ -318,6 +558,14 @@
             <div id="sub-category-pills" class="sub-pills"></div>
           </div>
 
+          <div class="sub-builder-group">
+            <div class="sub-label-row">
+              <span class="sub-label">3. Multi-Source Filter (Portals)</span>
+              <button id="sub-sources-clear" class="sub-clear-btn" type="button">All Portals</button>
+            </div>
+            <div id="sub-source-pills" class="sub-pills"></div>
+          </div>
+
           <div class="sub-row-controls">
             <label class="select-wrap sub-input-wrap">
               <span>Delivery</span>
@@ -325,6 +573,7 @@
                 <option value="Telegram Bot">Telegram Bot</option>
                 <option value="Webhook JSON">Webhook JSON</option>
                 <option value="Daily Email Digest">Daily Email Digest</option>
+                <option value="Weekly Digest">Weekly Digest</option>
               </select>
             </label>
             <label class="select-wrap sub-input-wrap">
@@ -335,6 +584,40 @@
                 <option value="90">Critical (90+)</option>
               </select>
             </label>
+          </div>
+
+          <div class="sub-row-controls">
+            <label class="select-wrap sub-input-wrap">
+              <span>Batching</span>
+              <select id="sub-batching">
+                <option value="instant">Instant Push</option>
+                <option value="hourly">Hourly Batch</option>
+                <option value="daily">Daily Digest</option>
+                <option value="weekly">Weekly Digest</option>
+              </select>
+            </label>
+            <div class="quiet-hours-wrap">
+              <span class="sub-label">Quiet (UTC)</span>
+              <input id="sub-quiet-start" class="time-mini" type="time" value="22:00" aria-label="Quiet hours start" />
+              <span>–</span>
+              <input id="sub-quiet-end" class="time-mini" type="time" value="07:00" aria-label="Quiet hours end" />
+            </div>
+          </div>
+
+          <div class="sub-builder-group">
+            <div class="sub-label-row">
+              <span class="sub-label">4. No-Alert Days (Pause Delivery)</span>
+              <span class="record-sub">Optional</span>
+            </div>
+            <div id="sub-quiet-days" class="sub-pills">
+              <button class="sub-pill" data-qday="Mon" type="button">Mon</button>
+              <button class="sub-pill" data-qday="Tue" type="button">Tue</button>
+              <button class="sub-pill" data-qday="Wed" type="button">Wed</button>
+              <button class="sub-pill" data-qday="Thu" type="button">Thu</button>
+              <button class="sub-pill" data-qday="Fri" type="button">Fri</button>
+              <button class="sub-pill" data-qday="Sat" type="button">Sat</button>
+              <button class="sub-pill" data-qday="Sun" type="button">Sun</button>
+            </div>
           </div>
 
           <div class="sub-builder-group">
@@ -432,10 +715,57 @@
       </div>
       <div class="drawer-actions">
         <a id="drawer-link" class="btn-solid" href="#" target="_blank" rel="noopener">Open Official Record ↗</a>
+        <button id="drawer-save-btn" class="btn-outline" type="button">☆ Save Recall</button>
+        <button id="drawer-print-btn" class="btn-outline" type="button">⎙ Print / PDF Sheet</button>
+        <button id="drawer-share-btn" class="btn-outline" type="button">Copy Direct Link</button>
         <button id="drawer-copy" class="btn-outline" type="button">Copy JSON Record</button>
       </div>
     </aside>
   </div>
+
+  <!-- Barcode / GTIN / VIN Scanner Modal -->
+  <div id="scanner-backdrop" class="modal-backdrop hidden" aria-hidden="true">
+    <div class="scanner-modal" role="dialog" aria-modal="true" aria-labelledby="scanner-title">
+      <div class="drawer-head">
+        <div>
+          <span class="mono-pill accent">FREE BARCODE &amp; VIN SCANNER</span>
+          <h2 id="scanner-title" class="scanner-title">Scan EAN / UPC / ASIN or 17-Char VIN</h2>
+        </div>
+        <button id="scanner-close" class="ghost-btn" type="button" aria-label="Close scanner">Close ✕</button>
+      </div>
+
+      <div class="scanner-input-row">
+        <input id="scanner-code-input" class="sub-keyword-input" type="text" placeholder="Enter or scan barcode (EAN-13, UPC-A), ASIN (B0...), or VIN…" autocomplete="off" />
+        <button id="scanner-lookup-btn" class="btn-solid" type="button">Check Feed</button>
+      </div>
+
+      <div class="scanner-controls-row">
+        <button id="scanner-cam-btn" class="ghost-btn teal-ghost" type="button">📷 Start Camera Scan</button>
+        <button id="scanner-stop-btn" class="ghost-btn hidden" type="button">Stop Camera</button>
+        <label class="ghost-btn file-label">
+          Upload Barcode Image
+          <input id="scanner-file-input" type="file" accept="image/*" class="hidden" />
+        </label>
+        <button id="scanner-watch-btn" class="ghost-btn accent-ghost" type="button">+ Track in Watchlist</button>
+      </div>
+
+      <div id="scanner-video-wrap" class="scanner-video-wrap hidden">
+        <video id="scanner-video" autoplay playsinline muted></video>
+      </div>
+
+      <div id="scanner-status" class="tool-summary">Scanning looks up barcodes or VINs once across 89+ official feeds. Add brand/VIN to Watchlist for continuous tracking.</div>
+      <div id="scanner-result" class="scanner-result"></div>
+
+      <div class="scanner-history-head">
+        <span class="sub-label">Local Scan History (Saved on this device)</span>
+        <button id="scanner-clear-history" class="sub-clear-btn" type="button">Clear History</button>
+      </div>
+      <div id="scanner-history-list" class="scanner-history-list"></div>
+    </div>
+  </div>
+
+  <!-- Printable Sheet Container (only visible in print mode or opened poster) -->
+  <div id="print-sheet-root" class="print-only" aria-hidden="true"></div>
 
   <script src="app.js"></script>
 </body>

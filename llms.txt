@@ -7,5 +7,9 @@
 - API llms.txt: https://kirill-x402-api-hub.srbrkirill.workers.dev/llms.txt
 - Legacy SitePulse Audits: https://sitepulse-audit-x402.srbrkirill.workers.dev/health
 - Open-Source MCP Client: https://github.com/srbrkirill-arch/sitepulse-x402-mcp
+- SolRent Reclaim Blink (Solana Actions v2.2): https://solana-blink-rent-reclaimer.srbrkirill.workers.dev
+- Dust2USDC Sweeper (Base 0x v2 + Solana): https://dust-to-usdc-sweeper.srbrkirill.workers.dev
+- Zero-KYC Crypto Checkout & Ed25519 Licensing: https://zero-kyc-license-worker.srbrkirill.workers.dev
 - Direct Settlement (Base USDC): 0x491fa9497e33e8513430755626b31ecb4802987e
-- Direct Settlement (Solana USDC): 525hN1VmyjSgffaMMFtYTwcCvHLNYxYvRHiWdFwvMUf5
+- Direct Settlement (Solana USDC/SOL): 525hN1VmyjSgffaMMFtYTwcCvHLNYxYvRHiWdFwvMUf5
+- Direct Settlement (Bitcoin Lightning): Kirilly4@coinos.io

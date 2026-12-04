@@ -10,6 +10,7 @@
 - SolRent Reclaim Blink (Solana Actions v2.2): https://solana-blink-rent-reclaimer.srbrkirill.workers.dev
 - Dust2USDC Sweeper (Base 0x v2 + Solana): https://dust-to-usdc-sweeper.srbrkirill.workers.dev
 - TokenDiff v4 Figma Plugin (Community): https://www.figma.com/community/plugin/1710683326064439677
+- Framer Web3 Gate & Paywall Pro (Community): https://www.framer.com/community/resources/plugins/web3-gate-paywall-pro
 - Framer Web3 Gate & Paywall Pro ($24 Lifetime Checkout): https://zero-kyc-license-worker.srbrkirill.workers.dev/?product=framer-web3-paywall&plan=lifetime
 - Farcaster Mini App v2 (Base Hygiene & Revoke): https://farcaster-base-hygiene.srbrkirill.workers.dev
 - Farcaster Manifest: https://farcaster-base-hygiene.srbrkirill.workers.dev/.well-known/farcaster.json

@@ -9,6 +9,7 @@
 - Open-Source MCP Client: https://github.com/srbrkirill-arch/sitepulse-x402-mcp
 - SolRent Reclaim Blink (Solana Actions v2.2): https://solana-blink-rent-reclaimer.srbrkirill.workers.dev
 - Dust2USDC Sweeper (Base 0x v2 + Solana): https://dust-to-usdc-sweeper.srbrkirill.workers.dev
+- TokenDiff v4 Figma Plugin (Community): https://www.figma.com/community/plugin/1710683326064439677
 - Zero-KYC Crypto Checkout & Ed25519 Licensing: https://zero-kyc-license-worker.srbrkirill.workers.dev
 - Direct Settlement (Base USDC): 0x491fa9497e33e8513430755626b31ecb4802987e
 - Direct Settlement (Solana USDC/SOL): 525hN1VmyjSgffaMMFtYTwcCvHLNYxYvRHiWdFwvMUf5

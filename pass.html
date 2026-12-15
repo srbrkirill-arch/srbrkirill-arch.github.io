@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Kirill x402 API Hub — Instant API Key &amp; MCP Pass</title>
+<style>
+  :root { color-scheme: dark; --bg: #0b0e14; --card: #121722; --border: #232b3d; --text: #e8edf5; --muted: #8b95ab; --accent: #3b82f6; --green: #10b981; --warn: #f59e0b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 32px 18px 64px; }
+  h1 { font-size: 1.9rem; margin: 0 0 8px; letter-spacing: -0.02em; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .banner { background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.35); padding: 14px 16px; border-radius: 10px; margin-bottom: 24px; font-size: 0.94rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 14px; margin-bottom: 24px; }
+  .plan { background: var(--card); border: 2px solid var(--border); border-radius: 12px; padding: 16px; cursor: pointer; transition: border-color .15s, transform .12s; }
+  .plan:hover { border-color: #3b82f6; transform: translateY(-2px); }
+  .plan.active { border-color: var(--accent); background: #161e2e; }
+  .plan .name { font-weight: 700; text-transform: uppercase; font-size: 0.8rem; color: var(--muted); }
+  .plan .price { font-size: 1.65rem; font-weight: 800; margin: 4px 0; }
+  .plan .calls { font-size: 0.95rem; color: var(--green); font-weight: 600; }
+  .plan .meta { font-size: 0.8rem; color: var(--muted); margin-top: 6px; }
+  .box { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 18px; }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 12px 18px; font-weight: 700; font-size: 0.96rem; cursor: pointer; }
+  button:hover { filter: brightness(1.08); }
+  button.sec { background: #1e2738; border: 1px solid var(--border); padding: 8px 12px; font-size: 0.85rem; }
+  input[type=text] { width: 100%; background: #090c11; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-family: ui-monospace, monospace; font-size: 0.88rem; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  pre { background: #090c11; border: 1px solid var(--border); padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 0.82rem; color: #cbd5e1; }
+  code { font-family: ui-monospace, monospace; }
+  .status { margin-top: 12px; font-size: 0.92rem; color: var(--muted); }
+  .status.ok { color: var(--green); }
+  .status.err { color: #ef4444; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Kirill x402 API Hub — Instant <code>X-Feed-Key</code> Pass</h1>
+  <p class="sub">Unlock all 45 USA/China/Deep-Intel APIs, 10 Live Data Feeds &amp; 47 MCP tools in Cursor, Claude Desktop, OpenClaw or REST — zero per-request EIP-3009 signatures.</p>
+
+  <div class="banner">
+    <strong>Try before paying:</strong> Pass <code>?trial=1</code> in any GET URL or <code>"trial": true</code> in any read-only MCP tool call for <strong>3 free calls/day</strong> (no wallet needed).
+  </div>
+
+  <div class="grid" id="plans">
+    <div class="plan active" data-id="micro" data-units="100000" data-usd="0.10">
+      <div class="name">Micro</div>
+      <div class="price">$0.10 USDC</div>
+      <div class="calls">10 API / MCP calls</div>
+      <div class="meta">$0.01/call • valid 7 days</div>
+    </div>
+    <div class="plan" data-id="starter" data-units="250000" data-usd="0.25">
+      <div class="name">Starter</div>
+      <div class="price">$0.25 USDC</div>
+      <div class="calls">25 API / MCP calls</div>
+      <div class="meta">$0.01/call • valid 7 days</div>
+    </div>
+    <div class="plan" data-id="pro" data-units="1000000" data-usd="1.00">
+      <div class="name">Pro</div>
+      <div class="price">$1.00 USDC</div>
+      <div class="calls">150 API / MCP calls</div>
+      <div class="meta">$0.0067/call • valid 30 days</div>
+    </div>
+    <div class="plan" data-id="whale" data-units="5000000" data-usd="5.00">
+      <div class="name">Whale</div>
+      <div class="price">$5.00 USDC</div>
+      <div class="calls">1,000 API / MCP calls</div>
+      <div class="meta">$0.005/call • valid 30 days</div>
+    </div>
+  </div>
+
+  <div class="box">
+    <h2 style="margin:0 0 8px;font-size:1.15rem">1. Pay in 1 Click with Base USDC (Rabby / MetaMask / Coinbase Wallet)</h2>
+    <p style="margin:0 0 14px;color:var(--muted);font-size:0.9rem">Sends native USDC on Base Mainnet (Chain ID <code>8453</code>) to <code>0x491fa9497e33e8513430755626b31ecb4802987e</code> and automatically mints your <code>X-Feed-Key</code>.</p>
+    <div class="row">
+      <button id="payBtn">Connect Wallet &amp; Pay <span id="btnUsd">$0.10</span> USDC</button>
+      <span id="walletLbl" style="color:var(--muted);font-size:0.88rem">No wallet connected</span>
+    </div>
+    <div id="payStatus" class="status"></div>
+  </div>
+
+  <div class="box">
+    <h2 style="margin:0 0 8px;font-size:1.1rem">2. Already sent USDC on Base? Paste Tx Hash to Claim</h2>
+    <div class="row">
+      <input id="txInput" type="text" placeholder="0x... (Base Mainnet USDC transfer tx hash)" style="flex:1;min-width:240px" />
+      <button id="claimBtn" class="sec">Claim X-Feed-Key</button>
+    </div>
+    <div id="claimStatus" class="status"></div>
+  </div>
+
+  <div id="resultBox" class="box hidden">
+    <h2 style="margin:0 0 10px;color:var(--green);font-size:1.2rem">Your Key is Active!</h2>
+    <div class="row" style="margin-bottom:10px">
+      <input id="keyOut" type="text" readonly style="flex:1" />
+      <button class="sec" onclick="copyText('keyOut')">Copy Key</button>
+    </div>
+    <p style="margin:12px 0 6px;font-size:0.9rem"><strong>Cursor / Claude Desktop (<code>mcp.json</code>):</strong></p>
+    <pre id="mcpOut"></pre>
+    <button class="sec" onclick="copyPre('mcpOut')">Copy mcp.json</button>
+    <p style="margin:14px 0 6px;font-size:0.9rem"><strong>cURL Test:</strong></p>
+    <pre id="curlOut"></pre>
+    <button class="sec" onclick="copyPre('curlOut')">Copy cURL</button>
+    <p style="margin:12px 0 0;font-size:0.84rem;color:var(--muted)">Hub endpoint: <code>https://kirill-x402-api-hub.srbrkirill.workers.dev</code></p>
+  </div>
+</div>
+
+<script>
+const BASE_URL = "https://kirill-x402-api-hub.srbrkirill.workers.dev";
+const PAY_TO = "0x491fa9497e33e8513430755626b31ecb4802987e";
+const USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+let selected = { id: "micro", units: 100000, usd: "0.10" };
+
+document.querySelectorAll(".plan").forEach((el) => {
+  el.addEventListener("click", () => {
+    document.querySelectorAll(".plan").forEach((x) => x.classList.remove("active"));
+    el.classList.add("active");
+    selected = { id: el.dataset.id, units: Number(el.dataset.units), usd: el.dataset.usd };
+    document.getElementById("btnUsd").textContent = "$" + selected.usd;
+  });
+});
+
+function setStatus(id, msg, cls = "") {
+  const el = document.getElementById(id);
+  el.className = "status " + cls;
+  el.textContent = msg;
+}
+
+function showResult(data) {
+  document.getElementById("resultBox").classList.remove("hidden");
+  document.getElementById("keyOut").value = data.api_key;
+  document.getElementById("mcpOut").textContent = JSON.stringify(data.mcp_config, null, 2);
+  document.getElementById("curlOut").textContent = data.curl_example;
+}
+
+window.copyText = (id) => navigator.clipboard?.writeText(document.getElementById(id).value || "");
+window.copyPre = (id) => navigator.clipboard?.writeText(document.getElementById(id).textContent || "");
+
+async function claimTx(txHash, statusId) {
+  for (let i = 0; i < 18; i++) {
+    setStatus(statusId, "Verifying Base USDC receipt (" + (i + 1) + "/18)...");
+    const resp = await fetch(BASE_URL + "/v1/feeds/pass/claim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tx_hash: txHash }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.ok && data.api_key) {
+      setStatus(statusId, "Minted " + data.plan + " pass (" + data.remaining_calls + " calls, " + data.amount_usdc + " USDC).", "ok");
+      showResult(data);
+      return;
+    }
+    if (resp.status === 409 && /not confirmed/i.test(data.error || "")) {
+      await new Promise((r) => setTimeout(r, 2500));
+      continue;
+    }
+    setStatus(statusId, data.error || "Claim failed.", "err");
+    return;
+  }
+  setStatus(statusId, "Timed out waiting for Base finality. Paste tx hash below in a few seconds.", "err");
+}
+
+document.getElementById("claimBtn").addEventListener("click", () => {
+  const tx = (document.getElementById("txInput").value || "").trim();
+  if (!tx) return setStatus("claimStatus", "Paste a Base transaction hash first.", "err");
+  claimTx(tx, "claimStatus");
+});
+
+document.getElementById("payBtn").addEventListener("click", async () => {
+  if (!window.ethereum) {
+    setStatus("payStatus", "No browser wallet detected. Install Rabby/MetaMask or transfer Base USDC to " + PAY_TO + " and paste tx hash below.", "err");
+    return;
+  }
+  try {
+    const accounts = await window.ethereum.request({ method: "eth_requestAccounts" });
+    const from = accounts[0];
+    document.getElementById("walletLbl").textContent = from.slice(0, 6) + "..." + from.slice(-4);
+    try {
+      await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0x2105" }] });
+    } catch (swErr) {
+      if (swErr && swErr.code === 4902) {
+        await window.ethereum.request({
+          method: "wallet_addEthereumChain",
+          params: [{ chainId: "0x2105", chainName: "Base", rpcUrls: ["https://mainnet.base.org"], nativeCurrency: { name: "ETH", symbol: "ETH", decimals: 18 }, blockExplorerUrls: ["https://basescan.org"] }],
+        });
+      } else {
+        throw swErr;
+      }
+    }
+    const addrPad = PAY_TO.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+    const amtPad = BigInt(selected.units).toString(16).padStart(64, "0");
+    const calldata = "0xa9059cbb" + addrPad + amtPad;
+    setStatus("payStatus", "Confirm $" + selected.usd + " USDC transfer in your wallet...");
+    const txHash = await window.ethereum.request({
+      method: "eth_sendTransaction",
+      params: [{ from, to: USDC_BASE, data: calldata }],
+    });
+    document.getElementById("txInput").value = txHash;
+    await claimTx(txHash, "payStatus");
+  } catch (err) {
+    setStatus("payStatus", err?.message || "Payment cancelled.", "err");
+  }
+});
+</script>
+</body>
+</html>
